@@ -2,6 +2,7 @@
 !/vendor/manifest.sha256
 /backend/fixtures/uboot-dreamtwo-known-old.bin
 /inputs.sha256
+/sources/web/.test-output/
 /installer/install-odr.sh
 /README.txt
 /build/

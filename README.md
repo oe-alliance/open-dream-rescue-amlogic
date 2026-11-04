@@ -98,6 +98,12 @@ done
 
 Host- und QEMU-Tests laufen während der Kompilierung. Unter `$ODR_BUILD/tmp/work/odr-rescue-1.0/build/out/` liegen u. a. Compiler-, UI-, Backend- und ELF-Prüfprotokolle. Fehler in BitBake erscheinen auch im jeweiligen `temp/log.do_compile`. Ein erfolgreicher Dateitest ersetzt keinen Kaltstart auf One oder Two.
 
+Die Webtests laufen ohne Cross-Compiler direkt aus dem Checkout. Die CGI-Tests verwenden eine simulierte Gerätebelegung und eine lokale POSIX-Shell. Die Testdateien werden nicht ins Rescue gepackt:
+
+```sh
+node --test sources/web/tests/*.test.mjs
+```
+
 ## Installer separat erzeugen
 
 Der gemeinsame Shell-Installer für ein laufendes DreamOS-/Community-Image wird separat vom Rescue gebaut. `installer/build.sh` benötigt einen statisch linkenden AArch64-musl-Compiler und das passende Strip. Nach einem vollständigen Build ohne musl-Cache z. B.:

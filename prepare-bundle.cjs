@@ -28,7 +28,8 @@ function prepare(destination) {
     const files = execFileSync('git', ['ls-files', '-z', '--', 'build.sh', 'build-recovery-tools.sh',
       'pack-rootfs.sh', 'run-bitbake.sh', 'README.md', 'VENDOR-NOTICE.txt', 'busybox.fragment',
       'recovery-tools.sha256', 'classes', 'conf', 'recipes', 'sources', 'backend', 'files', 'tools',
-      'verify-image.cjs', 'verify-sd.cjs', vendorList], {cwd: source, encoding: 'utf8'}).split('\0').filter(Boolean);
+      'verify-image.cjs', 'verify-sd.cjs', vendorList, ':(exclude)sources/web/tests/**'],
+      {cwd: source, encoding: 'utf8'}).split('\0').filter(Boolean);
     if (!files.includes(vendorList) || !files.includes('run-bitbake.sh')) throw Error('Missing Git build inputs');
     for (const file of files) copy(path.join(source, file), file);
     for (const row of fs.readFileSync(path.join(source, vendorList), 'utf8').trim().split(/\r?\n/)) {
