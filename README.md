@@ -2,6 +2,11 @@
 
 ODR ist das eigenständige Recovery-System für die beiden Amlogic-Dreamboxen. Ein Offline-Build erzeugt für **jedes** Modell ein Android-Bootimage für das interne Rescue und ein eigenes bootfähiges Recovery-SD-Image. Der Build läuft auf einem x86-64-Linux-Host und benötigt keine angeschlossene Box.
 
+## Ideensammlung für ODR 1.1
+
+- **WLAN im Rescue:** One und Two sollen einen eigenen Access Point bereitstellen, damit Handy oder PC auch ohne LAN-Kabel auf das Webinterface zugreifen können. SSID, Passwort und Webadresse sollen am HDMI angezeigt werden. Die Box vergibt die IP-Adresse per DHCP. Ein Name über mDNS ist optional. Beim Test auf beiden Modellen auch die 32-MiB-Grenze des internen Rescue prüfen.
+- **Recovery-SD herunterfahren:** Wer ODR von der Recovery-SD gestartet hat, soll die Box über einen Button **Shut down** ausschalten können, um danach die Karte zu entnehmen.
+
 ## Aufbau
 
 | Pfad | Aufgabe |
