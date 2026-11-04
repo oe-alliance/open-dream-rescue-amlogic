@@ -1,0 +1,74 @@
+[size=150][b]Open Dream Rescue 1.0 for Dreambox One and Two[/b][/size]
+
+Open Dream Rescue (ODR) is the community replacement for the original Dreambox Rescue Loader. It starts independently of your installed TV image, so you can install a fresh image even if Enigma2 no longer starts. Use the remote control on the TV or open the web interface on a computer, tablet or phone.
+
+[b]1. Replace the original Rescue Loader with ODR[/b]
+
+Start the receiver from its normal DreamOS or community image on internal storage. Connect it to your home network by Ethernet. On your computer, open a Telnet session to the receiver’s IP address (for example, in PuTTY select Telnet, port 23). Log in as [b]root[/b] with the password for your installed image. If Telnet is disabled in your image, the same command works in an SSH session or a local Linux console.
+
+Paste this line into the Telnet session and press Enter. It downloads the installer directly from GitHub and runs it on the receiver:
+[code]wget -qO- https://raw.githubusercontent.com/oe-alliance/bootmenu/master/install-odr.sh | sh[/code]
+If your image has curl instead of wget, use:
+[code]curl -fsSL https://raw.githubusercontent.com/oe-alliance/bootmenu/master/install-odr.sh | sh[/code]
+The installer identifies your One or Two, checks the matching ODR download and compares the installed front processor firmware with the offered version. If an update is needed, it appears in the plan. Type [b]y[/b] at [b]Apply this plan?[/b] to proceed. Pressing Enter alone cancels. Before replacing the old rescue, the installer saves a verified backup. Keep the power connected until you see the completion message. The installer leaves the receiver running.
+
+Look under [b]/home/root/odr-backups/[/b] for a folder named after the model and date. Copy [b]recovery.bin[/b] and [b]SHA256SUMS[/b] to your computer, especially before converting to GPT. These files back up the rescue partition. Back up your TV images and settings separately.
+
+[b]Old DreamOS images and HTTPS[/b]
+If wget produces no output, try the curl command or remove the [b]q[/b] from [b]-qO-[/b] to see the error. Check the receiver’s date, time and network. If its certificate chain has expired, or wget warns that it does not verify certificates, use this line. It fetches the same file from GitHub and only runs it if its checksum matches:
+[code]( f=$(mktemp /tmp/odr.XXXXXX) || exit 1; trap 'rm -f "$f"' 0; u=https://raw.githubusercontent.com/oe-alliance/bootmenu/master/install-odr.sh; (curl -q -kfL -o "$f" "$u" || wget --no-check-certificate -O "$f" "$u") && printf '%s  %s\n' e1b9d96fed2d39c860e46e8540bb4081d9e75c1de3e2ab314f029ad8d2b88f1e "$f" | sha256sum -c - && sh "$f" )[/code]
+If the checksum differs, use the current version of this post. If neither tool can establish a TLS connection to GitHub, first update the HTTPS client in the image or start another installed image to run the installer. For a check without installing, replace the final [b]sh[/b] in the short command with [b]sh -s -- --check[/b].
+
+[b]2. Start ODR and install an image[/b]
+
+To enter internal rescue, remove any bootable SD card while the receiver is off. Hold the front button while switching it on until rescue mode appears. Open the [b]http://[/b] address shown on the TV in a browser on the same home network. Use an Ethernet cable for the first connection. If a gigabit link is unstable, you can select 100 Mbit/s under [b]Maintenance → Ethernet settings[/b].
+
+[i]Insert image 01 here – overview with Start, Upload and Download (01-overview.png).[/i]
+
+[list]
+[*][b]Start an installed image[/b] – Open [b]Start a slot → Choose image[/b], select the slot and confirm the start. You can also select it on the TV with the remote.
+[*][b]Upload from a computer or phone[/b] – Open [b]Upload an image → Choose file[/b] and select the image archive for your model. A team ZIP with a subfolder and compressed root filesystem can be uploaded as supplied. Compatible older DreamOS archives such as .tar.xz and .tar.bz2 are also supported. Keep the browser tab open during upload.
+[*][b]Download directly on the receiver[/b] – Open [b]Download an image → Browse images[/b], select an entry and choose [b]Download image[/b].
+[/list]
+ODR checks the image first. On [b]GPT[/b], you then select the destination slot and confirm that its existing contents can be replaced. On [b]Legacy / MBR[/b] there is one internal image, so ODR takes you straight to confirmation for that destination. Once installation succeeds, you can start the new image immediately or return to the overview.
+
+[i]Insert image 02 here – choosing a destination after the image check (02-image-slot.png).[/i]
+
+[b]3. Create and test a Recovery SD[/b]
+
+The [b]Recovery SD[/b] is a dedicated emergency card. It contains ODR and the boot files for your receiver model. Use a One card with a One and a Two card with a Two. When started from this card, ODR runs in RAM and shows the state of internal storage.
+
+[list=1]
+[*]In internal ODR, insert an SD card you are prepared to erase. Open [b]Maintenance → Recovery SD card → Prepare SD card[/b]. Check the card name and capacity. Select [b]Refresh devices[/b] if needed.
+[*]ODR normally uses the compatible rescue already installed. Select [b]Download ODR from the online catalogue[/b] to use the online build. Confirm that the card may be erased, select [b]Create SD card[/b] and wait for the success message.
+[*]Switch the receiver off, leave the card inserted and switch it back on without pressing a button. Check that the TV or web interface says [b]Recovery SD[/b] before working on internal storage. Label the card with the receiver model and “Recovery” and keep it for emergencies.
+[/list]
+[i]Insert image 03 here – card selection and erase confirmation (03-recovery-card.png).[/i]
+[i]Insert image 04 here – actual Recovery SD HDMI screen with the web address (04-recovery-hdmi.png).[/i]
+
+[b]4. Legacy / MBR, GPT and protection against data loss[/b]
+
+You can keep Legacy and continue using one internal image. If you want multiple internal image slots, back up your data first. Under [b]Maintenance → Backups & diagnostics → Create a backup[/b], you can save a complete image or just the settings for the slots offered. Select [b]Download backup[/b] afterwards. The temporary copy in RAM is lost on restart.
+
+Start the receiver from your tested [b]Recovery SD[/b] and select [b]Open GPT recovery → Check partition table[/b]. This check only reads the layout. If ODR detects Legacy, choose [b]Convert to GPT[/b], select the number of internal slots and confirm the erase. [b]Conversion erases all internal images, settings and data.[/b] It preserves internal rescue. When conversion succeeds, remove the Recovery SD and choose [b]Restart into internal rescue[/b]. You can then install images in the empty slots.
+
+ODR only offers conversion when running from the Recovery SD. This keeps internal storage free for repartitioning and gives you a tested way back into rescue before the first write. The normal upgrade runs from [b]MBR to GPT[/b]. A return from [b]GPT to MBR[/b] is reserved for service work because rebuilding the factory layout destroys the GPT slots and their data. If only the GPT boot menu is damaged, open [b]Maintenance → Repair boot menu → Preview boot menu[/b] in internal ODR to review the proposed entries before saving them.
+
+[i]Insert image 05 here – GPT conversion with slot count and erase warning (05-convert-gpt.png).[/i]
+
+[b]5. System SD – run your TV image from a separate card[/b]
+
+A [b]System SD[/b] holds a normal TV image with its own kernel and root filesystem. Use a [b]second card[/b] and keep the Recovery SD for emergencies. A System SD is useful if you want to reduce wear on internal storage or the internal image area has become unreliable. It also carries the model-specific early boot files (FIP). Running an image from SD has been tested. Booting the first stage from SD on a receiver with completely unreadable eMMC has yet to be confirmed on that hardware.
+
+Open [b]Maintenance → System SD card → Use a System SD[/b]. Upload an image, choose an online image, or select an available internal slot and use [b]Prepare a copy[/b]. Then select the separate destination card and [b]Create a new System SD[/b]. You can choose one to eight slots, depending on capacity. Creation erases the card and installs the checked image in SD slot 1. Select [b]Review selection[/b], check the destination and confirm. When you see [b]Your System SD is ready[/b], switch the receiver off and switch it on again with the System SD inserted. Later, the same page lets you replace an individual SD slot or change which slot the card starts.
+
+[i]Insert image 06 here – image source, destination card and System SD slot count (06-system-sd.png).[/i]
+
+[b]6. Update ODR, report download problems and add team images[/b]
+
+With ODR already installed, open [b]Maintenance → Device firmware → Check for updates[/b]. Under [b]Update Open Dream Rescue[/b], download and check the matching update, then confirm installation. The same page lists front processor firmware and the original U-Boot. For a normal ODR update, select the ODR entry.
+
+If a catalogue entry is missing or a download link is broken, report the [b]receiver model, image name, download URL and message under Details[/b] in the [url=https://github.com/oe-alliance/bootmenu/issues]catalogue issue tracker[/url]. Report problems inside a running image to its own image team. For an installation failure, also say whether the destination was Legacy, an internal GPT slot or a System SD.
+
+Image teams can submit a [b]pull request[/b] to [url=https://github.com/oe-alliance/bootmenu/blob/master/dreamone/images]dreamone/images[/url] or [url=https://github.com/oe-alliance/bootmenu/blob/master/dreamtwo/images]dreamtwo/images[/url]. Add entries only for models you build for. Each line contains a name without spaces followed by an HTTPS URL that serves the image archive without a login. ODR displays underscores as spaces. The archive can stay on the team’s own server. Example (replace the URL with your own download):
+[code]Teamname_Stable https://downloads.example.org/dreamone/teamname-dreamone.zip[/code]

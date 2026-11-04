@@ -1,0 +1,22 @@
+#!/bin/sh
+# Pure parser; also exercised with fixture command lines during the build.
+# This labels the controlled payload. It is not proof of the ROM boot source.
+set -f
+boot=unknown model= abi= boot_count=0 model_count=0 abi_count=0
+for word in $1; do
+  case "$word" in
+    odr.boot=*) boot=${word#*=}; boot_count=$((boot_count + 1)) ;;
+    odr.model=*) model=${word#*=}; model_count=$((model_count + 1)) ;;
+    odr.sd_abi=*) abi=${word#*=}; abi_count=$((abi_count + 1)) ;;
+  esac
+done
+if [ "$abi_count" = 1 ] && [ "$abi" = 1 ] && [ "$boot_count" = 1 ]; then
+  if [ "$boot" = internal ] && [ "$model_count" = 0 ]; then
+    printf 'internal\n'; exit 0
+  fi
+  if [ "$boot" = sd ] && [ "$model_count" = 1 ]; then
+    case "$model" in one|two) printf 'sd-recovery %s\n' "$model"; exit 0 ;; esac
+  fi
+fi
+printf 'unknown\n'
+exit 1

@@ -1,0 +1,14 @@
+#!/bin/sh
+# PID1 entry in the RAM-only ODR live test. Never switch_root to an image.
+[ "$$" -eq 1 ] || { echo 'ODR /init may only run as PID1' >&2; exit 1; }
+export PATH=/sbin:/bin:/usr/sbin:/usr/bin
+mount -t proc proc /proc
+mount -t sysfs sysfs /sys
+mount -t devtmpfs devtmpfs /dev
+mkdir -p /dev/pts /dev/shm /run /tmp
+mount -t devpts devpts /dev/pts
+mount -t tmpfs -o mode=755,nosuid,nodev tmpfs /run
+mount -t tmpfs -o mode=1777,nosuid,nodev tmpfs /tmp
+exec </dev/console >/dev/console 2>&1
+echo 'ODR 1.0 - Open Dream Rescue'
+exec /sbin/init

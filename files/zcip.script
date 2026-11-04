@@ -1,0 +1,21 @@
+#!/bin/sh
+[ "$interface" = eth0 ] || exit 1
+exec 9>/run/odr-network.lock
+flock -x 9 || exit 1
+case "$1" in
+  config)
+    [ ! -e /run/odr-dhcp-address ] || exit 0
+    case "$ip" in 169.254.*) ;; *) exit 1 ;; esac
+    ip address add "$ip/16" broadcast + dev "$interface" || exit 1
+    printf '%s\n' "$ip" >/run/odr-linklocal-address
+    echo "No DHCP lease: local web access is available at http://$ip/"
+    ;;
+  deconfig)
+    case "$ip" in 169.254.*) ip address del "$ip/16" dev "$interface" 2>/dev/null || : ;; esac
+    if [ -r /run/odr-linklocal-address ]; then
+      read -r previous </run/odr-linklocal-address
+      [ "$previous" != "$ip" ] || rm -f /run/odr-linklocal-address
+    fi
+    ;;
+esac
+exit 0

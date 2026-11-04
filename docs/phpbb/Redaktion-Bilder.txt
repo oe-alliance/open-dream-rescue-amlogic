@@ -1,0 +1,20 @@
+ODR 1.0 v39 – Veröffentlichung im phpBB
+
+ODR-Anleitung-DE.txt und ODR-Guide-EN.txt sind zwei eigenständige Beiträge. Den Inhalt einschließlich der BBCode-Tags in den Beitragseditor kopieren und die Vorschau öffnen. Die sechs PNGs sind für beide Sprachen dieselben. Die Beschriftungen im ODR selbst sind Englisch.
+
+Die PNGs als Dateianhänge hochladen und an der jeweils gleich nummerierten Stelle „Im Beitrag anzeigen“ wählen. Den kursiven Platzhalter dann entfernen. phpBB vergibt die Anhangnummern beim Hochladen. Alternativ den Platzhalter durch [img]https://…[/img] mit der endgültigen Bildadresse ersetzen.
+
+01-overview.png         Startseite mit internen Slots, Upload und Download
+02-image-slot.png       Geprüftes Image und Auswahl des internen Zielslots
+03-recovery-card.png    Auswahl der Notfallkarte und Bestätigung vor dem Löschen
+04-recovery-hdmi.png    Aufnahme der One nach Start von der Recovery-SD, mit Legacy-eMMC und Webadresse
+05-convert-gpt.png      Recovery-SD mit erkanntem Legacy-Layout und GPT-Umstellung
+06-system-sd.png        Image kopieren, hochladen oder herunterladen und die System-SD einrichten
+
+Bild 04 stammt vom HDMI-Ausgang der Test-One. Die anderen fünf Bilder zeigen die v39-Weboberfläche mit anonymen Beispieldaten für eine Two. Sie zeigen die Bedienung und dokumentieren keinen Hardwaretest auf einer bestimmten Two. Alle sechs Bilder liegen im Ordner images. Für diese beiden Beiträge fehlen keine Aufnahmen. Ein echter Telnet-Screenshot ist optional; der ausführbare Befehl steht bereits als kopierbarer Text im Beitrag.
+
+Vor dem Posten die zu dieser Prüfsumme gehörende install-odr.sh im Stamm von oe-alliance/bootmenu veröffentlichen. One, Two, DM7080, DM900 und DM920 verwenden denselben Download. Diese beiden phpBB-Beiträge beschreiben die Bedienung auf One und Two. Einen reinen Prüflauf aus dem laufenden Image startest du nach der Veröffentlichung mit:
+wget -qO- https://raw.githubusercontent.com/oe-alliance/bootmenu/master/install-odr.sh | sh -s -- --check
+
+Bei späteren Änderungen des Installers die Prüfsumme in der Zertifikats-Ausweichzeile in beiden Sprachfassungen aktualisieren. SHA-256 der hier vorbereiteten Datei:
+e1b9d96fed2d39c860e46e8540bb4081d9e75c1de3e2ab314f029ad8d2b88f1e

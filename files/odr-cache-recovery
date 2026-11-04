@@ -1,0 +1,28 @@
+#!/bin/sh
+export PATH=/sbin:/bin:/usr/sbin:/usr/bin
+read -r profile </run/odr/boot-profile || exit 1
+[ "$profile" = sd-recovery ] || exit 0
+read -r model </run/odr/sd-model || exit 1
+case "$model" in one|two) ;; *) exit 1 ;; esac
+# Only the SD card is mounted, read-only, briefly. No eMMC fallback.
+card=
+for node in /sys/class/block/mmcblk*; do
+  [ -r "$node/device/type" ] || continue
+  [ "$(cat "$node/device/type")" = SD ] || continue
+  [ -z "$card" ] || exit 1
+  card=${node##*/}
+done
+[ -n "$card" ] || exit 1
+mkdir -p /run/odr/sd-source
+mount -t vfat -o ro,nodev,nosuid,noexec "/dev/${card}p1" /run/odr/sd-source || exit 1
+ok=0
+if /usr/sbin/odr-sd-card --prepare-recovery /run/odr/sd-source/rescue.bootimg "$model" /run/odr/recovery.bootimg.next; then ok=1; fi
+umount /run/odr/sd-source || exit 1
+if [ "$ok" = 1 ]; then
+  mv /run/odr/recovery.bootimg.next /run/odr/recovery.bootimg
+  cat "/sys/class/block/$card/device/cid" > /run/odr/recovery-card-cid
+  printf '%s\n' "$card" > /run/odr/recovery-card
+else
+  rm -f /run/odr/recovery.bootimg.next
+  exit 1
+fi

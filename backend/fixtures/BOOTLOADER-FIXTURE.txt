@@ -1,0 +1,9 @@
+The fixture uboot-dreamtwo-known-old.bin is an unchanged copy of
+pack-libreelec-for-dreambox/extboot/uboot_dreamtwo.bin supplied in this workspace.
+Size: 2054656 bytes
+SHA256: aa50e1ca29a346d1d6d31ffe65b652bcb6c3f26c264cdcc8eeb88792c702dc2b
+This hash is listed in supplied u-boot-bin/dreamtwo/u-boot.env.
+It is used only for file-based recognition, preservation and rollback tests.
+Do not install this fixture in the rescue root filesystem or publish it as a
+firmware update. It is not the pinned current Two update payload.
+Original vendor ownership/licensing is unchanged.

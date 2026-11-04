@@ -1,0 +1,11 @@
+#!/bin/sh
+export PATH=/sbin:/bin:/usr/sbin:/usr/bin
+attempt=0
+while [ "$attempt" -lt 15 ]; do
+  if [ -c /dev/fb0 ] && /usr/bin/recovery-ui-odr --list-inputs >/run/odr-inputs.log 2>&1; then
+    exec /usr/bin/recovery-ui-odr --rescue >/run/odr-ui.log 2>&1
+  fi
+  attempt=$((attempt + 1))
+  sleep 1
+done
+echo 'No framebuffer/RCU ready; use the web interface and /cgi-bin/diagnostics.cgi' > /run/odr-ui.log

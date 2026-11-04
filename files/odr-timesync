@@ -1,0 +1,6 @@
+#!/bin/sh
+export PATH=/sbin:/bin:/usr/sbin:/usr/bin
+# Wait without blocking the UI, upload or offline recovery operations.
+while [ ! -s /etc/resolv.conf ]; do sleep 2; done
+# Client only. BusyBox retries failed DNS lookups and unreachable peers.
+exec ntpd -n -p 0.pool.ntp.org -p 1.pool.ntp.org >>/run/odr-timesync.log 2>&1

@@ -1,0 +1,20 @@
+AOSP mkbootimg build-host tool (not installed into the rescue)
+===========================================================
+
+Unmodified file: mkbootimg-aosp
+Upstream repository: https://android.googlesource.com/platform/system/core
+Commit: c39a31f002d291607126bd27b846408ee7030c04
+Upstream path: mkbootimg/mkbootimg
+Git blob: 5a13da26b0e10c19b4025aaecda4e47df513ff2b
+SHA256: f0649b9cd5202ed7e9c1c89270a59acb53ce94bc3ad3dc2e95d67e28a8ba473b
+Copyright 2015, The Android Open Source Project
+License: Apache-2.0 (see Apache-2.0.txt and the upstream file header)
+
+Recovered from the build server's existing OE source mirror. The former
+mkbootimg_git.bb pins this same commit. Python3 on the little-endian x86_64
+build host runs this version without changes. It emits Android v0 headers;
+it has no --header_version option. No GKI helper or network fetch is needed.
+
+Preserved as third-party upstream source, not reformatted as Enigma2 code.
+The independent verify-image.cjs checks component hashes, header addresses,
+layout and Android SHA1 ID after packing.

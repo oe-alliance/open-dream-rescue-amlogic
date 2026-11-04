@@ -1,0 +1,9 @@
+ODR - Open Dream Rescue 1.0
+
+Telnet: port 23     FTP: port 21     User: root
+Initially no password, matching the GB rescue. Set one with: passwd
+The password and changes to the RAM filesystem last until the next restart.
+
+The rescue filesystem is accessible from /; temporary work belongs in /tmp.
+Boot, network and UI logs: /run/odr-*.log; login messages: /run/messages
+No SSH/Dropbear service is included.

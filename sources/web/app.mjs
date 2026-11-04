@@ -1,0 +1,551 @@
+import {orderedSlots, requireSlot, flashPlan, storageLabel, storageCheckText, legacyTarget} from './model.mjs';
+import {demoDevice, demoCatalog, demoImage} from './demo.mjs';
+import {progressView, terminalText} from './progress.mjs';
+
+const main = document.querySelector('main');
+const demo = new URLSearchParams(location.search).get('demo') === '1';
+let device;
+let image = null;
+let selectedSlot = null;
+let currentStep = 1;
+let source = 'upload';
+let noticeTimer;
+let job = null;
+let pollingJob = null;
+let catalogue = null;
+let catalogueError = null;
+let firmwareCatalog = null;
+let firmwareError = null;
+let pendingFirmware = null;
+let rescueOffer = null, rescueError = null;
+const escape = value => String(value ?? '').replace(/[&<>"']/g, char => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[char]));
+const disabled = value => value ? ' disabled title="Currently unavailable"' : '';
+const capable = action => demo || device?.capabilities?.[action] === true;
+const bytes = value => Number.isFinite(value) ? `${(value / 1073741824).toFixed(2)} GiB` : 'Unknown';
+const back = () => '<a class="back" href="#home">← Back to overview</a>';
+function notify(message) {
+  clearTimeout(noticeTimer);
+  document.querySelector('#notice').textContent = message;
+  noticeTimer = setTimeout(() => { document.querySelector('#notice').textContent = ''; }, 7000);
+}
+function intro(kicker, title, copy) {
+  return `<div class="intro"><span class="eyebrow">${kicker}</span><h1>${title}</h1><p class="muted">${copy}</p></div>`;
+}
+function slotCards(operation) {
+  return `<div class="slots">${orderedSlots(device.slots).map(slot => `<div class="slot${selectedSlot === slot.id ? ' selected' : ''}"><span class="slot-number">${slot.number}</span><div class="slot-copy"><strong>${escape(slot.name)}</strong><small>${escape(slot.size)}${slot.active ? ' · Currently running' : ''}</small></div><button class="secondary" data-action="${operation}" data-id="${escape(slot.id)}"${disabled(operation === 'boot' ? !capable('boot') || !slot.bootable : !capable('flash') || slot.readOnly)}>${operation === 'boot' ? 'Start' : selectedSlot === slot.id ? 'Selected' : 'Select'}</button></div>`).join('') || '<p class="muted">No unambiguous image slots detected.</p>'}</div>`;
+}
+function home() {
+  if(device.bootProfile==='sd-recovery') {
+    main.innerHTML = `${intro('Recovery SD','Your recovery system is ready.','Internal storage is not mounted automatically.')}<div class="card panel"><h2>Internal eMMC</h2><p><strong>${escape(storageLabel(device))}</strong></p><div class="actions"><a class="button" href="#gpt">Open GPT recovery</a><a class="button secondary" href="#maintenance">Maintenance</a></div></div>${hardware()}`;
+    return;
+  }
+  if(device.bootProfile==='internal' && device.layout==='legacy') {
+    const target=legacyTarget(device);
+    main.innerHTML=`${intro('Internal rescue · Legacy / MBR','Install an image.','This receiver has one internal image. Upload an image or choose one from the online catalogue.')}<div class="grid"><article class="card task"><h2>Upload an image</h2><p>Choose an image file from your computer.</p><button data-action="upload"${disabled(!target)}>Choose file</button></article><article class="card task"><h2>Download an image</h2><p>Choose an image for this receiver.</p><button data-action="download"${disabled(!target)}>Browse images</button></article></div><div class="card panel"><h2>Internal image</h2><p>${!target?'The internal image destination could not be verified.':target.bootable?'The installed image is ready to start.':'No verified bootable image detected.'}</p>${target?.bootable?'<button data-action="boot" data-id="dreambox-rootfs">Start internal image</button>':''}</div>${hardware()}`;
+    return;
+  }
+  main.innerHTML = `${intro('Ready for your next step','Your Dreambox. Your next boot.','Start an installed image or install a new one. You choose the destination slot.')}
+    <div class="device-strip"><div><strong>${escape(device.modelLabel)}</strong><span>${escape(device.version)}</span></div><div><strong>${device.layout === 'gpt' ? 'GPT' : device.layout === 'legacy' ? 'Legacy' : 'Unknown layout'}</strong><span>${device.slots.length} detected slots</span></div><div><span>${escape(device.address)}</span></div></div>
+    <div class="grid"><article class="card task featured"><span class="icon" aria-hidden="true">↗</span><h2>Start a slot</h2><p>Boot an image already installed on your box.</p><button data-action="show-slots">Choose image</button></article><article class="card task"><span class="icon" aria-hidden="true">↑</span><h2>Upload an image</h2><p>Transfer an image file from your computer to the box.</p><button class="secondary" data-action="upload"${disabled(!capable('upload'))}>Choose file</button></article><article class="card task"><span class="icon" aria-hidden="true">↓</span><h2>Download an image</h2><p>Download and install an image from the online catalogue.</p><button class="secondary" data-action="download"${disabled(!capable('ota'))}>Browse images</button></article></div>
+    <section id="installed"><div class="section-head"><h2>Installed images</h2><span class="tag neutral">${orderedSlots(device.slots).length} Slots</span></div>${slotCards('boot')}</section>${hardware()}`;
+}
+function steps() {
+  return `<ol class="steps" aria-label="Installation steps">${['Load image',legacyTarget(device)?'Internal image':'Choose destination','Review & install'].map((label,index)=>`<li${currentStep===index+1?' class="active" aria-current="step"':''}><b>0${index+1}</b>${label}</li>`).join('')}</ol>`;
+}
+function cataloguePage() {
+  const entries=demo ? demoCatalog.filter(entry=>entry.models.includes(device.model)) : catalogue;
+  const description=demo ? '<p class="hint">Sample catalogue for this preview.</p>' : '<p class="small muted">Sources from oe-alliance/bootmenu for this Dreambox model.</p>';
+  let content;
+  if(catalogueError)content=`<p class="warning">${escape(catalogueError)}</p><button data-action="download">Retry</button>`;
+  else if(!entries)content='<p role="status">Loading the image catalogue…</p>';
+  else if(!entries.length)content='<p>No images are listed for this model.</p>';
+  else content=`<form id="catalog-form"><div class="catalog">${entries.map((entry,index)=>`<label><input type="radio" name="catalog" value="${escape(entry.id)}"${index===0?' checked':''}><span><strong>${escape(entry.name.replaceAll('_',' '))}</strong>${entry.version ? `<small>${escape(entry.version)}</small>` : ''}</span></label>`).join('')}</div><div class="actions"><button>${demo ? 'Preview download selection' : 'Download image'}</button></div></form>`;
+  return `<div class="card"><h2>Find a new image</h2><p class="muted">Choose the slot after the download and image checks are complete.</p>${description}${content}</div>`;
+}
+function unavailable(title) {
+  main.innerHTML = `${back()}<div class="card panel"><h1>${escape(title)}</h1><p>This action is currently unavailable.</p></div>`;
+}
+function install() {
+  if (!demo && !capable(source === 'download' ? 'ota' : 'upload')) return unavailable('Install an image');
+  let body;
+  if (currentStep === 1) {
+    body = source === 'upload'
+      ? `<div class="card"><h2>Image from your computer</h2><p class="muted">Load the file first. Choose the destination slot in the next step.</p><label class="dropzone"><strong>Choose file</strong><span class="muted">Modern community images and legacy DreamOS images</span><input id="image-file" type="file" accept=".tar,.xz,.bz2,.gz,.zip" aria-label="Choose an image file"${disabled(!capable('upload'))}></label><p class="small muted">${demo ? 'This preview uses the file selection only. It does not transfer or validate the image.' : 'ZIP packages and compressed root filesystem archives are checked before choosing a slot.'}</p></div>`
+      : cataloguePage();
+  } else if (currentStep === 2) {
+    body = `<div class="summary"><strong>${escape(image.name)}</strong><p class="small">${demo ? 'Selected for preview' : 'Image checked'} · ${escape(device.modelLabel)} · ${image.profile === 'legacy' ? 'DreamOS' : 'Modern'}</p></div><h2>Where should the image go?</h2><p class="muted">Only the selected slot will be replaced. Other images remain unchanged.</p>${slotCards('select-slot')}<div class="actions"><button class="secondary" data-action="image-back">Different image</button><button data-action="review"${disabled(!selectedSlot)}>Review selection</button></div>`;
+  } else {
+    const slot = requireSlot(device, selectedSlot, 'flash');
+    body = `<div class="card"><h2>Review your selection</h2><div class="row"><span class="muted">Image</span><strong>${escape(image.name)}</strong></div><div class="row"><span class="muted">Destination</span><strong>${legacyTarget(device)?'Internal image':`Slot ${slot.number} · ${escape(slot.name)}`}</strong></div><div class="warning">${legacyTarget(device)?'Installation replaces the internal image and its settings. The data and recovery partitions are preserved.':`Installation replaces the current image and settings in slot ${slot.number}.`}</div><label class="check"><input id="overwrite-check" type="checkbox">${legacyTarget(device)?'I want to replace the internal image.':`I want to overwrite slot ${slot.number} only.`}</label><div class="actions">${legacyTarget(device)?'<button class="secondary" data-action="image-back">Different image</button>':'<button class="secondary" data-action="slot-back">Different slot</button>'}<button data-action="flash-plan"${disabled(!capable('flash'))}>${demo ? 'Preview plan' : 'Install image'}</button></div><div id="plan-result" aria-live="polite"></div></div>`;
+  }
+  main.innerHTML = `${back()}${intro('Install an image',legacyTarget(device) ? 'Install the internal image.' : source === 'upload' ? 'Your image. Your slot.' : 'Find a new image.',legacyTarget(device)?'Load the image and confirm installation.':'Load the file, choose a slot, review your selection.')}<section class="panel">${steps()}${body}</section>`;
+}
+function maintenance() {
+  main.innerHTML = `${back()}${intro('Maintenance','Prepare and recover your box.','Update firmware, prepare recovery media and manage the storage layout.')}
+    <div class="maintenance"><article class="card"><span class="icon" aria-hidden="true">↔</span><h2>Ethernet settings</h2><p>Choose the link speed or use automatic fallback if DHCP is unavailable.</p><button class="secondary" data-action="network">Network settings</button></article><article class="card"><span class="icon" aria-hidden="true">↻</span><h2>Device firmware</h2><p>Update Open Dream Rescue, the bootloader and the front processor.</p><button class="secondary" data-action="firmware">View firmware</button></article><article class="card"><span class="icon" aria-hidden="true">▤</span><h2>Recovery SD card</h2><p>Create a dedicated Recovery SD that starts ODR independently of internal storage.</p><button class="secondary" data-action="sd">Prepare SD card</button></article>${device.bootProfile === 'sd-recovery' ? '<article class="card"><span class="icon" aria-hidden="true">⊞</span><h2>Storage & image slots</h2><p>Check the current partition table, including a GPT that needs repair.</p><button class="secondary" data-action="gpt">Open GPT recovery</button></article>' : ''}<article class="card"><span class="icon" aria-hidden="true">↥</span><h2>Backups & diagnostics</h2><p>Save an installed image or its settings to your computer.</p><button class="secondary" data-action="backup">Create a backup</button></article></div>
+    ${demo ? '<details class="hint"><summary>Preview scenarios</summary><div class="actions"><button class="secondary" data-action="scenario-gpt">GPT · 6 Slots</button><button class="secondary" data-action="scenario-legacy">Legacy</button><button class="secondary" data-action="toggle-sd">Insert/remove sample SD</button></div></details>' : ''}`;
+}
+function networkPage() {
+  const link=device.ethernet || {mode:'auto',speed:0,duplex:'',fallback:''};
+  const lan=device.hardware?.network?.find(item=>item.name==='eth0');
+  const modes=[['auto','Automatic'],['100','100 Mbit/s'],['1000','1000 Mbit/s']];
+  main.innerHTML=`${back()}${intro('Maintenance · Network','Ethernet settings','Use 100 Mbit/s if a gigabit link causes slow transfers or connection problems.')}<form id="network-form" class="card panel"><div class="row"><strong>Current link</strong><span>${link.speed?`${link.speed} Mbit/s · ${escape(link.duplex)} duplex`:'No Ethernet link'}</span></div><div class="row"><strong>IP address</strong><span>${lan?.addresses?.map(escape).join('<br>') || 'Waiting for a network address'}</span></div><label class="form-row">Link speed<select name="link-mode">${modes.map(([value,label])=>`<option value="${value}"${link.mode===value?' selected':''}>${label}</option>`).join('')}</select></label><p class="hint">Automatic tries 100 Mbit/s once if no DHCP address is received within 60 seconds. Manual selection disables this fallback. Settings apply until the next rescue restart.</p>${link.fallback==='100'?'<p class="hint">Automatic fallback to 100 Mbit/s is active.</p>':link.fallback==='attempted'?'<p class="warning">Automatic fallback could not be applied. Try selecting a link speed manually.</p>':''}<p class="small muted">Applying a setting may briefly interrupt the connection. If the IP address changes, use the address shown on your TV.</p><div class="actions"><button${disabled(demo || device.readOnly)}>Apply settings</button><button type="button" class="secondary" data-action="refresh">Refresh</button></div></form>`;
+}
+function firmware() {
+  if (!demo) {
+    if (!capable('firmware')) return unavailable('Device firmware');
+    const entries=firmwareCatalog || [];
+    const names={rescue:'Open Dream Rescue',bootloader:'Bootloader',frontprocessor:'Front processor'};
+    const isInstalled=entry=>entry.type==='rescue'?rescueOffer?.entries[0]?.sha256===entry.sha256 && rescueOffer.installed:entry.type==='frontprocessor'?entry.version===device.firmware.frontprocessor:!!device.firmware.bootloaderSha256 && entry.sha256===device.firmware.bootloaderSha256;
+    const firmwareName=entry=>entry.type==='bootloader'?'Original Dreambox U-Boot':`${names[entry.type] || 'Firmware'} · ${escape(entry.version)}`;
+    const alreadyInstalled=pendingFirmware && isInstalled(pendingFirmware);
+    const isRescue=pendingFirmware?.type==='rescue';
+    const unavailableRescue=isRescue && (!rescueOffer?.internalAvailable || rescueOffer.entries[0]?.id!==pendingFirmware.id);
+    const offer=rescueOffer?.entries[0];
+    main.innerHTML=`${back()}${intro('Maintenance · Device firmware','Keep your box ready.','Download and check firmware for this receiver, then confirm installation.')}<div class="card panel"><h2>${escape(device.modelLabel)}</h2><div class="row"><strong>Running Open Dream Rescue</strong><span>${escape(device.version)}</span></div><div class="row"><strong>Front processor</strong><span>${escape(device.firmware.frontprocessor)}</span></div><div class="row"><strong>Bootloader</strong><span>${escape(device.firmware.bootloader)}</span></div><div class="actions"><button class="secondary" data-action="refresh-firmware">Check for updates</button></div>${firmwareError?`<p class="warning">${escape(firmwareError)}</p>`:firmwareCatalog===null?'<p class="muted">Check the firmware catalogue to see available updates.</p>':''}</div><article class="card panel"><h2>Update Open Dream Rescue</h2><p>Update the rescue on internal storage. Your image slots and Recovery SD are kept.</p>${offer?`<div class="row"><strong>Online version</strong><span>${escape(offer.version)} · ${(offer.bytes/1048576).toFixed(1)} MiB</span></div><p>${!rescueOffer.internalAvailable?'Cannot identify a supported internal rescue partition.':rescueOffer.installed?'The online build is already installed.':'A different build is available for this receiver.'}</p>${rescueOffer.internalAvailable && !rescueOffer.installed?'<button data-action="download-rescue">Download and check ODR</button>':''}`:`<p class="muted" role="status">${escape(rescueError || 'Checking the ODR catalogue…')}</p>`}</article>${entries.map(entry=>`<article class="card panel"><h2>${firmwareName(entry)}</h2><p>${isInstalled(entry)?'This firmware is already installed. You can download it for checking.':'Download the firmware before reviewing the update.'}</p><p class="small muted">${(entry.bytes/1048576).toFixed(2)} MiB</p><button class="secondary" data-action="download-firmware" data-id="${escape(entry.id)}">Download and check</button></article>`).join('')}${pendingFirmware?`<article class="card panel"><h2>${alreadyInstalled?'Firmware checked':'Ready to install'}</h2><p>${firmwareName(pendingFirmware)} · ${escape(device.modelLabel)}</p><p>${alreadyInstalled?'This firmware is already installed. No update is needed.':'The download, checksum and receiver compatibility checks passed.'}</p>${alreadyInstalled?'':'<p class="warning">Keep the power connected throughout the update. Have a recovery SD card ready before updating firmware.</p>'}<div class="actions"><button data-action="install-firmware"${unavailableRescue?' disabled title="Check the current ODR catalogue and internal storage"':alreadyInstalled?' disabled title="Already installed"':''}>${isRescue?'Install Open Dream Rescue':'Install firmware'}</button>${alreadyInstalled?'':'<button class="secondary" data-action="sd">Prepare recovery SD</button>'}</div></article>`:''}`;
+    return;
+  }
+  main.innerHTML = `${back()}${intro('Maintenance · Device firmware','Support for older devices.','Check installed versions and select firmware for this model.')}<div class="card panel"><div class="row"><div><strong>Front processor</strong><small>${escape(device.firmware.frontprocessor)}</small></div><button class="secondary" data-action="firmware-plan" data-id="frontprocessor"${disabled(!demo)}>Preview update steps</button></div><div class="row"><div><strong>Bootloader</strong><small>${escape(device.firmware.bootloader)}</small></div><button class="secondary" data-action="firmware-plan" data-id="bootloader"${disabled(!demo)}>Preview update steps</button></div><p class="hint">Updates require an unambiguous model and version match. One and Two firmware files are preserved separately and without modification.</p><div id="plan-result" aria-live="polite"></div></div>`;
+}
+async function refreshFirmware() {
+  firmwareError=null;
+  const results=await Promise.allSettled([
+    fetch('./cgi-bin/api.cgi?action=firmware-catalog',{cache:'no-store'}).then(async response=>{const result=await response.json();if(!response.ok || !Array.isArray(result.entries))throw Error(result.error || 'Firmware catalogue is unavailable.');return result.entries;}),
+    fetch('./cgi-bin/api.cgi?action=firmware-ready',{cache:'no-store'}).then(async response=>response.ok?(await response.json()).firmware:null),
+    fetch('./cgi-bin/api.cgi?action=rescue-catalog',{cache:'no-store'}).then(async response=>{const result=await response.json();if(!response.ok || result.entries?.length!==1 || result.entries[0].type!=='rescue')throw Error(result.error || 'ODR catalogue is unavailable.');return result;})
+  ]);
+  firmwareCatalog=results[0].status==='fulfilled'?results[0].value:[];
+  firmwareError=results[0].status==='rejected'?results[0].reason.message:null;
+  rescueOffer=results[2].status==='fulfilled'?results[2].value:null;
+  rescueError=results[2].status==='rejected'?results[2].reason.message:null;
+  pendingFirmware=results[1].status==='fulfilled'?results[1].value:null;
+  if(location.hash==='#firmware')render();
+}
+function backupPage() {
+  if (demo || !capable('backup')) return unavailable('Image and settings backups');
+  main.innerHTML=`${back()}${intro('Maintenance · Backups','Keep a copy of your image.','Choose an installed image, create a backup and download it to your computer.')}<form id="backup-form" class="card panel"><label class="form-row">Image slot<select name="backup-target" required>${orderedSlots(device.slots).map(slot=>`<option value="${escape(slot.targetId || slot.id)}">Slot ${slot.number} · ${escape(slot.name)}</option>`).join('')}</select></label><div class="catalog"><label><input type="radio" name="backup-kind" value="image" checked><span><strong>Complete image</strong><small>Back up the selected image and its settings.</small></span></label><label><input type="radio" name="backup-kind" value="settings"><span><strong>Settings only</strong><small>Back up receiver, channel and network settings.</small></span></label></div><p class="hint">The backup is kept temporarily in the rescue system. Download it before restarting. Creating another backup replaces the previous copy.</p><div class="actions"><button${disabled(!device.slots.length)}>Create backup</button></div></form>`;
+}
+function sdPage() {
+  if (!capable('sd')) return unavailable('Recovery SD card');
+  const cards = device.hardware?.storage?.filter(item => item.type === 'SD') || [];
+  const present = demo ? device.sd.present : cards.length > 0;
+  main.innerHTML = `${back()}${intro('Maintenance · SD card','Your recovery path.','A dedicated rescue card that starts ODR. This is separate from an SD used to run normal images.')}<form id="sd-form" class="card panel"><h2>${present ? 'Select your SD card' : 'No SD card detected'}</h2>${!demo ? `<label class="form-row">SD card<select name="sd-target" required>${cards.map(card=>`<option value="${escape(card.id)}">${escape(card.name || card.id)} · ${bytes(card.bytes)} · /dev/${escape(card.id)}</option>`).join('')}</select></label><button type="button" class="secondary" data-action="refresh">Refresh devices</button>` : ''}<input type="hidden" name="sd-kind" value="recovery"><label class="check"><input name="download-odr" type="checkbox">Download ODR from the online catalogue</label><p class="small muted">Otherwise the installed ODR is used. An older, incompatible rescue is replaced by a checked download.</p><p>The card contains the model-specific boot files and ODR. Starting it does not automatically format or repair internal storage.</p><label class="check"><input name="erase-sd" type="checkbox" required>I confirm that the data on this SD card may be erased.</label><div class="actions"><button${disabled(!capable('sd') || !present)}>${demo ? 'Preview creation plan' : 'Create SD card'}</button></div><div id="plan-result" aria-live="polite"></div></form>`;
+}
+function systemSD() {
+  const cards=(device.hardware?.storage || []).filter(x=>x.type==='SD');
+  const slots=orderedSlots(device.slots).filter(x=>x.bootable);
+  const counts=Array.from({length:8},(_,i)=>'<option>'+(i+1)+'</option>').join('');
+  main.innerHTML=back()+intro('Maintenance · System SD','Run an image from SD','This card starts a normal image with its own kernel and root filesystem. Keep your dedicated Recovery SD separate.')+
+    '<section class="card panel"><h2>1. Choose an image</h2><div class="actions"><button data-action="upload">Upload image</button><button data-action="download">Browse online images</button></div>'+
+    (slots.length?'<form id="clone-form"><label class="form-row">Or copy an internal image<select name="slot">'+slots.map(s=>'<option value="'+escape(s.targetId || s.id)+'">'+escape(s.name)+'</option>').join('')+'</select></label><button class="secondary">Prepare a copy</button></form>':'')+
+    '<p>'+ (image?'Checked image: <strong>'+escape(image.name)+'</strong>':'Load an image first to create a card or install in another SD slot.')+'</p></section>'+
+    '<form id="system-form" class="card panel"><h2>2. Choose the card and operation</h2>'+
+    (device.bootProfile==='sd-recovery'?'<p>ODR is running in RAM. Remove the Recovery SD, insert your separate System SD and refresh devices.</p>':'')+
+    '<label class="form-row">SD card<select name="card" required>'+cards.map(c=>'<option value="'+escape(c.cid)+'">'+escape(c.name || c.id)+' · '+bytes(c.bytes)+'</option>').join('')+'</select></label>'+
+    (cards.length?'':'<p>No SD card detected.</p>')+'<button type="button" data-action="refresh" class="secondary">Refresh devices</button>'+
+    '<label class="form-row">Operation<select name="operation"><option value="create">Create a new System SD (erase the entire card)</option><option value="install">Replace one slot on an existing System SD</option><option value="select">Change the startup slot on an existing System SD</option></select></label>'+
+    '<label class="form-row"><span id="system-number">Number of image slots</span><select name="number">'+counts+'</select></label><p class="muted" id="system-detail">Slot 1 receives the checked image. Each slot needs at least 1 GiB.</p>'+
+    '<button'+disabled(!cards.length || demo || device.readOnly)+'>Review selection</button></form>';
+}
+function gptPage() {
+  if (device.bootProfile !== 'sd-recovery') { location.hash = 'maintenance'; return; }
+  main.innerHTML = `${back()}${intro('Recovery SD · Internal storage','GPT recovery','Check the partition table before deciding whether to repair or rebuild it.')}<section class="card panel"><h2>Internal eMMC</h2><p><strong>${escape(storageLabel(device))}</strong></p><button data-action="check-storage"${disabled(device.emmcStatus!=='available')}>Check partition table</button><p id="storage-result" role="status">This check reads storage metadata. It does not change your images.</p></section><section class="card panel"><h2>${device.layout==='legacy'?'Convert Legacy / MBR to GPT':device.layout==='gpt'?'Repair or rebuild GPT':'Repair or rebuild internal storage'}</h2>${capable('migration') && device.layout==='legacy' ? '<p>Keep the Recovery SD inserted. Conversion erases the internal image, settings and data. The internal rescue is kept.</p><label class="form-row">Image slots <select id="gpt-slots"><option>1</option><option>2</option><option>3</option><option selected>4</option><option>5</option></select></label><button data-action="convert-gpt">Convert to GPT</button>' : '<p>Use the check above to inspect the existing partition table.</p>'}</section>`;
+  if(!demo && device.layout==='gpt' && device.capabilities?.legacyRestore===true)
+    main.insertAdjacentHTML('beforeend','<section class="card panel"><h2>Restore Legacy / MBR</h2><p>First check whether this receiver can return to the factory layout. This check only reads internal storage.</p><button class="secondary" data-action="legacy-check">Check Legacy restoration</button></section>');
+}
+function showPlan(plan) {
+  document.querySelector('#plan-result').innerHTML = `<div class="result"><h3>Plan checked · no action performed</h3><p class="small">Interaction preview. This plan does not perform any device action.</p><ol>${plan.steps.map(step=>`<li>${escape(step)}</li>`).join('')}</ol></div>`;
+  document.querySelector('#plan-result').scrollIntoView({block:'nearest',behavior:'smooth'});
+}
+async function confirm(title, text, accept) {
+  const dialog = document.querySelector('#confirm-dialog');
+  document.querySelector('#dialog-title').textContent = title;
+  document.querySelector('#dialog-body').textContent = text;
+  document.querySelector('#dialog-accept').textContent = accept;
+  dialog.returnValue = '';
+  dialog.showModal();
+  return new Promise(resolve => dialog.addEventListener('close',()=>resolve(dialog.returnValue==='confirm'),{once:true}));
+}
+async function startInstall(kind) {
+  if(location.hash==='#system-sd')sessionStorage.setItem('odr-system-source','yes');
+  else sessionStorage.removeItem('odr-system-source');
+  image=null;selectedSlot=null;currentStep=1;source=kind;catalogue=null;catalogueError=null;location.hash='install';render();
+  if(kind==='download' && !demo) {
+    try {
+      const response=await fetch('./cgi-bin/api.cgi?action=catalog',{cache:'no-store',signal:AbortSignal.timeout(40000)});
+      const result=await response.json();
+      if(!response.ok || !Array.isArray(result.entries))throw Error(result.error || 'The OTA catalogue is unavailable.');
+      catalogue=result.entries;
+    } catch(error) { catalogueError=error.message; }
+    if(location.hash==='#install' && source==='download' && currentStep===1)install();
+  }
+}
+function selectDestination(nextImage) { image=nextImage;selectedSlot=legacyTarget(device)?.id || null;currentStep=selectedSlot?3:2; }
+function readyImage(nextImage) { selectDestination(nextImage);install(); }
+function render() {
+  if (!device) return;
+  const route = location.hash.slice(1) || 'home';
+  document.querySelectorAll('nav a').forEach(link => link.setAttribute('aria-current',link.hash === (route==='home'||route==='install'?'#home':'#maintenance')?'page':'false'));
+  ({home,install,maintenance,firmware,network:networkPage,backup:backupPage,sd:sdPage,'system-sd':systemSD,gpt:gptPage,job:jobPage}[route] || home)();
+  if(!demo && !device.readOnly && (route==='maintenance' || (route==='home' && device.bootProfile==='sd-recovery') || (route==='install' && image && currentStep>=2)))main.insertAdjacentHTML('beforeend','<div class="card panel"><h2>System SD card</h2><p>Install a normal image on removable storage, independently of the internal image slots.</p><a class="button secondary" href="#system-sd">Use a System SD</a></div>');
+  if(!demo && !device.readOnly && (route==='home' || route==='maintenance'))main.insertAdjacentHTML('beforeend','<div class="card panel"><h2>Restart receiver</h2><p>Restart using the current boot selection. An inserted bootable SD card may take priority.</p><button class="secondary" data-action="normal-restart">Restart receiver</button></div>');
+  if(!demo && !device.readOnly && route==='maintenance' && device.layout==='gpt')main.insertAdjacentHTML('beforeend','<div class="card panel"><h2>Repair boot menu</h2><p>Rebuild a missing or damaged bootconfig.txt from the internal image slots. Preview the entries before saving.</p><button class="secondary" data-action="menu-preview">Preview boot menu</button></div>');
+  if (job && route !== 'job') main.insertAdjacentHTML('afterbegin', '<div class="hint row"><span>A recovery operation has a status to review.</span><a href="#job">View operation</a></div>');
+}
+main.addEventListener('click',async event=>{
+  const button=event.target.closest('[data-action]');if(!button || button.disabled)return;
+  try {
+    const action=button.dataset.action;
+    if(action==='use-slot-copy'){
+      await loadPreparedImage();location.hash='system-sd';render();return;
+    }
+    if(action==='menu-preview' || action==='menu-repair'){
+      const card=(device.hardware?.storage || []).find(x=>x.type==='MMC' && x.id==='mmcblk0');
+      if(!card?.cid || demo || device.readOnly || device.layout!=='gpt')throw Error('No supported internal GPT layout found.');
+      if(action==='menu-repair' && !await confirm('Replace the boot menu?', 'Save the entries shown in the preview. Custom entries will be replaced. If bootconfig.txt exists, ODR keeps a copy on the data partition. Your images and settings are preserved.', 'Save repaired menu'))return;
+      await startJob({action,target:card.id,cid:card.cid,confirmed:'yes'});return;
+    }
+    if(action==='normal-restart'){
+      if(!demo && !device.readOnly && await confirm('Restart receiver?', 'ODR will close and the receiver will start using its current boot selection.', 'Restart receiver'))await startJob({action:'boot',target:'normal-restart',confirmed:'yes'});
+      return;
+    }
+    if(action==='legacy-check' || action==='restore-legacy'){
+      await loadDevice();
+      const mmc=(device.hardware?.storage || []).filter(x=>x.type==='MMC');
+      if(demo || device.bootProfile!=='sd-recovery' || device.layout!=='gpt' || device.capabilities?.legacyRestore!==true || mmc.length!==1 || mmc[0].id!=='mmcblk0' || !mmc[0].cid)throw Error('Legacy service mode is unavailable for this receiver.');
+      const request={action,target:mmc[0].id,cid:mmc[0].cid,confirmed:'yes'};
+      if(action==='restore-legacy'){
+        if(!await confirm('Erase all internal images and restore Legacy?', 'This permanently erases every internal image, all settings and data. One empty Legacy image area will be created. The installed rescue and the Recovery SD are kept. Keep power connected until verification finishes.', 'Erase and restore Legacy'))return;
+        request.erase='MBR';
+      }
+      await startJob(request);return;
+    }
+    if(action==='convert-gpt'){
+      const mmc=(device.hardware?.storage || []).filter(x=>x.type==='MMC');
+      const count=document.querySelector('#gpt-slots').value;
+      if(!capable('migration') || device.bootProfile!=='sd-recovery' || device.layout!=='legacy' || mmc.length!==1 || mmc[0].id!=='mmcblk0' || !mmc[0].cid || !/^[1-5]$/.test(count))throw Error('The internal storage could not be identified.');
+      if(await confirm('Erase internal images and data?',`Create ${count} empty image slots. All internal images, settings and data will be lost. The internal rescue and this SD card are kept.`,'Erase and convert'))await startJob({action:'migrate',target:mmc[0].id,cid:mmc[0].cid,slots:count,erase:'all',confirmed:'yes'});
+      return;
+    }
+    if(action==='check-storage'){
+      const output=document.querySelector('#storage-result');button.disabled=true;output.textContent='Checking the internal partition table…';
+      try{
+        const r=await fetch('./cgi-bin/api.cgi?action=storage-check',{cache:'no-store',signal:AbortSignal.timeout(15000)});
+        const result=await r.json();if(!r.ok)throw Error(result.error || 'Storage check failed.');
+        output.textContent=storageCheckText(result.result);
+      }catch(error){output.textContent=error.message;}
+      finally{button.disabled=false;}
+      return;
+    }
+    if(action==='show-slots')document.querySelector('#installed').scrollIntoView({behavior:'smooth'});
+    else if(action==='home'){location.hash='home';render();}
+    else if(action==='upload'||action==='download')await startInstall(action);
+    else if(action==='load-ready'){await loadPreparedImage();location.hash='install';render();}
+    else if(['firmware','network','backup','sd','gpt'].includes(action)){if (!demo) await loadDevice(); location.hash=action; render();if(action==='firmware' && !demo)void refreshFirmware();}
+    else if(action==='refresh-firmware'){await loadDevice();await refreshFirmware();}
+    else if(action==='restart-rescue'){await startJob({action:'boot',target:'internal-rescue',confirmed:'yes'});}
+    else if(action==='download-rescue'){if(!rescueOffer?.internalAvailable || rescueOffer.installed)throw Error('Check the ODR catalogue first.');await startJob({action:'rescue-download',target:rescueOffer.entries[0].id,confirmed:'yes'});}
+    else if(action==='download-firmware') {
+      const entry=firmwareCatalog?.find(item=>item.id===button.dataset.id);
+      if(!entry)throw Error('Reload the firmware catalogue and select an update.');
+      await startJob({action:'firmware-download',target:entry.id,confirmed:'yes'});
+    }
+    else if(action==='install-firmware') {
+      if(!pendingFirmware)throw Error('Download and check the firmware first.');
+      const internal=device.hardware.storage.filter(item=>item.type==='MMC');
+      if(internal.length!==1)throw Error('The receiver storage cannot be identified.');
+      if(pendingFirmware.type==='rescue'){
+        if(!rescueOffer?.internalAvailable || rescueOffer.installed || rescueOffer.entries[0].id!==pendingFirmware.id)throw Error('Check for ODR updates again.');
+        if(await confirm('Install Open Dream Rescue?',`Replace internal rescue on ${device.modelLabel} with the checked online build. Keep the power on until verification finishes. Your image slots and Recovery SD will stay unchanged.`,'Install ODR'))await startJob({action:'rescue-update',target:pendingFirmware.id,cid:internal[0].cid,confirmed:'yes'});
+      } else if(await confirm('Install firmware?',`${pendingFirmware.type==='bootloader'?'Bootloader':'Front processor'} ${pendingFirmware.version} for ${device.modelLabel}. Keep the power connected and have a recovery SD card ready.`,'Install firmware'))await startJob({action:'firmware-update',target:pendingFirmware.id,cid:internal[0].cid,confirmed:'yes'});
+    }
+    else if(action==='refresh'){if (!demo) await loadDevice(); render();}
+    else if(action==='boot'){
+      const slot=requireSlot(device,button.dataset.id,'boot');
+      if (demo) {
+        if(await confirm(legacyTarget(device)?'Start the internal image?':`Start slot ${slot.number}?`,`${slot.name}: The box would restart. This preview only checks the selection.`,'Preview boot selection'))notify(`Slot ${slot.number} selected. Preview complete; no restart performed.`);
+      } else if (await confirm(legacyTarget(device)?'Start the internal image?':`Start slot ${slot.number}?`, `${slot.name}: The box will restart into this image.`, 'Start image')) {
+        await startJob({action:'boot',target:slot.id,confirmed:'yes'});
+      }
+    } else if(action==='select-slot'){selectedSlot=requireSlot(device,button.dataset.id,'flash').id;install();}
+    else if(action==='review'){requireSlot(device,selectedSlot,'flash');currentStep=3;install();}
+    else if(action==='slot-back'){currentStep=2;install();}
+    else if(action==='image-back')startInstall(source);
+    else if(action==='flash-plan') {
+      const plan=flashPlan(device,image,selectedSlot,document.querySelector('#overwrite-check').checked);
+      if(demo)showPlan(plan);
+      else {
+        const internal=device.hardware.storage.filter(item=>item.type==='MMC');
+        if(internal.length!==1 || !internal[0].cid)throw Error('Cannot identify the internal storage unambiguously.');
+        await startJob({action:'flash',target:plan.targetId,image:plan.imageId,cid:internal[0].cid,confirmed:'yes'});
+      }
+    }
+    else if(action==='firmware-plan')showPlan({steps:[`${button.dataset.id==='bootloader'?'Bootloader':'Front processor'}: read the installed version`,`${device.modelLabel}: select matching original firmware and checksum`,'Check prerequisites and explicitly confirm the update','Write, read back and verify the result']});
+    else if(action.startsWith('scenario-')){device=demoDevice(action==='scenario-legacy'?'legacy':'gpt');image=null;selectedSlot=null;currentStep=1;maintenance();notify('Sample device changed.');}
+    else if(action==='toggle-sd'){device.sd.present=!device.sd.present;notify(device.sd.present?'Sample SD inserted.':'Sample SD removed.');}
+  }catch(error){notify(error.message);}
+});
+main.addEventListener('change',async event=>{
+  if(event.target.id==='image-file'){
+    const file=event.target.files[0];if(!file)return;
+    if(!file.size){notify('The selected file is empty.');return;}
+    if(demo)readyImage(demoImage(file.name,device.model));
+    else {
+      try { await uploadImage(file); }
+      catch(error) {notify(error.message);}
+    }
+  }
+  if(event.target.name==='sd-choice'){
+    document.querySelector('#skip-warning').hidden=event.target.value!=='skip';
+    document.querySelector('[name="skip-ack"]').checked=false;
+  }
+});
+main.addEventListener('change',event=>{
+  if(event.target.name!=='operation' || event.target.form?.id!=='system-form')return;
+  const create=event.target.value==='create';
+  document.querySelector('#system-number').textContent=create?'Number of image slots':'SD slot number';
+  document.querySelector('#system-detail').textContent=create?'Slot 1 receives the checked image. Each slot needs at least 1 GiB.':event.target.value==='install'?'Only this SD slot will be replaced.':'Choose a slot with an image already installed.';
+});
+main.addEventListener('submit',async event=>{
+  event.preventDefault();
+  try{
+    const form=event.target,data=new FormData(form);
+    if(form.id==='system-form'){
+      const op=data.get('operation'),n=data.get('number'),cid=data.get('card');
+      if(!['create','install','select'].includes(op) || !/^[1-8]$/.test(n) || (op!=='select' && !image?.id))throw Error('Load and check an image first.');
+      await loadDevice();const card=(device.hardware?.storage || []).find(x=>x.type==='SD' && x.cid===cid);
+      if(!card || demo || device.readOnly)throw Error('The selected SD card is no longer available.');
+      const what=op==='create'?'Erase the entire card, create '+n+' slot(s) and install the image in slot 1.':op==='install'?'Erase SD slot '+n+', install the image and make it the startup slot.':'Make SD slot '+n+' the startup slot.';
+      if(await confirm('Confirm System SD operation',what+' Target: '+(card.name || card.id)+' ('+bytes(card.bytes)+'). Internal storage will stay unchanged.',op==='select'?'Set startup slot':'Erase and install'))
+        await startJob({action:'system-'+op,target:card.id,cid,number:n,image:image?.id || '',erase:'yes',confirmed:'yes'});
+    }else if(form.id==='clone-form'){
+      await startJob({action:'slot-image',target:data.get('slot'),confirmed:'yes'});
+    }else if(form.id==='catalog-form'){
+      const entry=(demo ? demoCatalog.filter(item=>item.models.includes(device.model)) : catalogue || []).find(item=>item.id===data.get('catalog'));
+      if(!entry)throw new Error('Please choose a compatible image.');
+      if(demo)readyImage(demoImage(`${entry.name} · ${entry.version}`,device.model,entry.profile));
+      else await startJob({action:'download',target:entry.id,confirmed:'yes'});
+    }else if(form.id==='network-form') {
+      if(demo || device.readOnly)throw Error('Ethernet settings require the rescue system.');
+      await startJob({action:'network',target:data.get('link-mode'),confirmed:'yes'});
+    }else if(form.id==='backup-form') {
+      if(demo || !capable('backup'))throw Error('Backups are unavailable.');
+      const slot=device.slots.find(item=>(item.targetId || item.id)===data.get('backup-target'));
+      if(!slot)throw Error('Select an installed image to back up.');
+      await startJob({action:'backup',target:slot.targetId || slot.id,kind:data.get('backup-kind'),confirmed:'yes'});
+    }else if(form.id==='sd-form'){
+      if (!data.has('erase-sd')) throw new Error('Confirm erasing the SD card first.');
+      if (!demo) {
+        const card = device.hardware.storage.find(item => item.type === 'SD' && item.id === data.get('sd-target'));
+        if (!card) throw new Error('The selected SD card is no longer available. Refresh devices.');
+        if (await confirm('Erase this SD card?', `${card.name || card.id} · ${bytes(card.bytes)} · /dev/${card.id}: All data on this card will be lost.`, 'Erase and create SD')) {
+          await startJob({action:'sd',target:card.id,cid:card.cid,kind:data.has('download-odr')?'recovery-online':'recovery',confirmed:'yes'});
+        }
+        return;
+      }
+      if (!device.sd.present) throw new Error('No SD card detected.');
+      showPlan({steps:[`${device.sd.label}: check card identity and capacity`,`Recovery SD for ${device.modelLabel}`,'Write the model-specific boot blob, partition layout and boot files','Read back the contents and safely unmount the card']});
+    }
+  }catch(error){notify(error.message);}
+});
+
+function factoryIdentity() {
+  const identity=device.hardware?.identity;
+  const fields=[['Printed serial number','printedSerial'],['Serial number','serial'],['Production date','productionDate'],['Model ID','mid']];
+  return `<div class="row"><strong>Product</strong><span>${escape(device.modelLabel)}</span></div>${fields.map(([name,key])=>`<div class="row"><strong>${name}</strong><span>${identity?.available && identity[key]?escape(identity[key]):'Not available'}</span></div>`).join('')}${identity?.available?'':'<p class="small muted">Factory information could not be read in this rescue session.</p>'}`;
+}
+function hardware() {
+  const hw = device.hardware;
+  if (!hw) return '';
+  return `<details class="card panel"><summary>Device information</summary>${factoryIdentity()}<div class="row"><strong>RAM</strong><span>${bytes(hw.memory.totalBytes)} total · ${bytes(hw.memory.availableBytes)} available</span></div>${hw.storage.map(item=>`<div class="row"><strong>${item.type === 'MMC' ? 'eMMC' : 'SD card'}</strong><span>${escape(item.name || item.id)} · ${bytes(item.bytes)}</span></div>`).join('')}${hw.network.map(item=>`<div class="row"><strong>${item.wireless ? 'WLAN' : 'LAN'} · ${escape(item.name)}</strong><span>${escape(item.state)}${item.name==='eth0' && device.ethernet?.speed?` · ${device.ethernet.speed} Mbit/s`:""}<br>MAC: ${escape(item.mac)}<br>${item.addresses.map(escape).join('<br>') || 'No IP address'}</span></div>`).join('')}${hw.network.some(item=>item.wireless) ? '' : '<p class="small muted">WLAN interface is not available.</p>'}<div class="row"><strong>Front processor</strong><span>${escape(device.firmware.frontprocessor)}</span></div><button class="secondary" data-action="refresh">Refresh devices</button></details>`;
+}
+async function loadDevice() {
+  const response = await fetch('./cgi-bin/overview.cgi', {cache:'no-store'});
+  if (!response.ok) throw new Error('Device information is unavailable. Check the connection and reload this page.');
+  const next = await response.json();
+  if (!['live-test','rescue'].includes(next.mode) || !Array.isArray(next.slots)) throw new Error('The device response has an unknown format.');
+  device = next;
+  document.querySelector('#device-model').textContent = device.modelLabel;
+}
+async function startJob(values) {
+  if (['uploading','running','rebooting'].includes(job?.state)) { location.hash = 'job'; render(); return; }
+  const response = await fetch('./cgi-bin/api.cgi', {method:'POST',headers:{'Content-Type':'application/x-www-form-urlencoded','X-ODR-Token':device.token},body:new URLSearchParams(values)});
+  const result = await response.json();
+  if (!response.ok || result.error) throw new Error(result.error || 'Cannot start the operation.');
+  job = {...result, target:values.target, log:''};
+  location.hash = 'job'; render();
+  void pollJob();
+}
+async function loadPreparedImage() {
+  const response=await fetch('./cgi-bin/api.cgi?action=image',{cache:'no-store'});
+  const result=await response.json();
+  if(!response.ok || result.image?.state!=='ready' || !result.image.models?.includes(device.model))throw Error('No checked image is available for this receiver.');
+  selectDestination(result.image);
+}
+async function uploadImage(file) {
+  const previous=await jobStatus();
+  if(['uploading','running','rebooting'].includes(previous.state)) {
+    job=previous;location.hash='job';render();void pollJob();
+    notify('A recovery operation is already running. Wait until it finishes before uploading.');return;
+  }
+  await loadDevice();
+  const limit=Number.isSafeInteger(device.uploadLimit) && device.uploadLimit>=0 ? Math.min(device.uploadLimit,768*1024*1024) : 768*1024*1024;
+  if(file.size>limit)throw Error(`The image exceeds the available RAM upload limit (${bytes(limit)}).`);
+  job={state:'uploading',id:null,action:'prepare',log:'Transferring the image to the Dreambox. Keep this page open until the upload finishes.'};
+  location.hash='job';render();
+  let rejection,uploadPending=true;
+  // The receiver reports bytes actually received, including after navigation.
+  // Monitor while the POST is open; a fetch response arrives only at the end.
+  void (async()=>{
+    while(uploadPending) {
+      await new Promise(resolve=>setTimeout(resolve,500));
+      if(!uploadPending)break;
+      try {
+        const next=await jobStatus();
+        if(uploadPending && next.id && next.id!==previous.id && next.action==='prepare') {
+          job=next;if(location.hash==='#job')jobPage();
+        }
+      } catch(error) { /* The POST response and recovery check decide the outcome. */ }
+    }
+  })();
+  try {
+    const response=await fetch('./cgi-bin/api.cgi?action=upload',{method:'POST',headers:{'Content-Type':'application/octet-stream','X-ODR-Token':device.token},body:file});
+    const result=await response.json();
+    uploadPending=false;
+    if(!response.ok || result.error) {rejection=result.error || `Image upload failed (HTTP ${response.status}).`;throw Error(rejection);}
+    job={...result,log:'Upload complete. Checking the image...'};
+    if(location.hash==='#job')jobPage();
+    void pollJob();
+  } catch(error) {
+    uploadPending=false;
+    // A lost HTTP reply does not tell us whether the receiver accepted the file.
+    // Recover its actual job instead of reporting a failed operation blindly.
+    try {
+      const current=await jobStatus();
+      if(current.id && current.id!==previous.id) {
+        job=current;
+        if(current.state==='complete' && current.action==='prepare') {
+          await loadPreparedImage();location.hash='install';render();return;
+        }
+        location.hash='job';render();void pollJob();return;
+      }
+    } catch(statusError) { /* Keep an uncertain result until the user reconnects. */ }
+    job={...job,state:rejection?'failed':'disconnected',log:rejection || 'The upload connection was interrupted. Reconnect to check whether the receiver accepted the image before trying again.'};
+    location.hash='job';render();
+  }
+}
+function jobPage() {
+  if (!job) return unavailable('No recovery operation');
+  if(job.action==='slot-image' && ['failed','complete'].includes(job.state)){
+    const done=job.state==='complete';
+    main.innerHTML=back()+'<div class="card panel"><h1>'+(done?'Image copy ready':'Could not prepare the slot image')+'</h1><p>'+(done?'Choose the SD card and review the installation.':'The source slot was opened read-only. No SD card was written.')+'</p><div class="actions">'+(done?'<button data-action="use-slot-copy">Continue to System SD</button>':'<a class="button" href="#system-sd">Back to System SD</a>')+'</div><details'+(done?'':' open')+'><summary>Details</summary><pre>'+escape(terminalText(job.log))+'</pre></details></div>';return;
+  }
+  if(job.state==='complete' && ['menu-preview','menu-repair'].includes(job.action)){
+    const preview=job.action==='menu-preview';
+    main.innerHTML=back()+'<div class="card panel"><h1>'+(preview?'Review the proposed boot menu':'Boot menu repaired')+'</h1><p>'+(preview?'Nothing has been changed. The first bootable image will be the default, or Recovery if there is no bootable image.':'The menu has been saved and verified. Your installed images are unchanged.')+'</p><pre>'+escape(terminalText(job.log))+'</pre><div class="actions">'+(preview?'<button data-action="menu-repair">Save repaired menu</button>':'')+'<a class="button secondary" href="#maintenance">Back to maintenance</a></div></div>';return;
+  }
+  if(job.state==='complete' && job.action.startsWith('system-')){
+    main.innerHTML=back()+'<div class="card panel"><h1>Your System SD is ready</h1><p>Shut down the receiver. Leave this System SD inserted and switch the receiver on to start its selected image. Keep your Recovery SD in a safe place.</p><div class="actions"><a class="button" href="#home">Back to overview</a><a class="button secondary" href="#system-sd">Manage SD slots</a></div><details><summary>Details</summary><pre>'+escape(terminalText(job.log))+'</pre></details></div>';return;
+  }
+  if(job.action==='boot' && job.target==='normal-restart' && ['running','rebooting','boot-offline','boot-unconfirmed'].includes(job.state)){
+    main.innerHTML='<div class="card panel"><h1>Receiver restart requested</h1><p>Watch the TV for the next boot. Open the displayed address if the receiver returns to rescue.</p></div>';return;
+  }
+  if(job.action==='boot' && job.target==='internal-rescue' && ['running','rebooting','boot-offline','boot-unconfirmed'].includes(job.state)){
+    main.innerHTML=`<div class="card panel"><h1>${job.state==='running'?'Preparing internal rescue':'Internal rescue restart requested'}</h1><p>Watch the TV for the rescue address. Open it in your browser to install an image.</p></div>`;return;
+  }
+  if(job.action==='boot' && ['running','rebooting','boot-offline','boot-unconfirmed'].includes(job.state)){
+    const message=job.state==='running' ? 'Preparing the selected boot target. ODR will close when the receiver restarts.' : job.state==='boot-unconfirmed' ? 'The start request was accepted, but ODR went offline before it reported the restart. Check the TV to see which image started.' : 'ODR is handing control to the selected image. The rescue web interface closes during restart. Watch the TV for the image to start.';
+    main.innerHTML=`<div class="card panel"><h1>${job.state==='running'?'Preparing to start the image':job.state==='boot-unconfirmed'?'Start requested':'Restarting the receiver'}</h1><p>${message}</p>${job.state==='boot-unconfirmed'?'<a href="./">Check whether rescue is still online</a>':''}</div>`;return;
+  }
+  if(job.action==='legacy-check' && job.state==='complete'){
+    main.innerHTML=`${back()}<div class="card panel"><h1>Legacy restoration check passed</h1><p>No internal data has been changed. Continuing will erase all installed images and settings.</p><div class="actions"><button data-action="restore-legacy">Restore Legacy / MBR</button><a href="#gpt">Back to GPT recovery</a></div></div>`;return;
+  }
+  if(job.action==='restore-legacy' && job.state==='complete'){
+    main.innerHTML=`${back()}<div class="card panel"><h1>Legacy / MBR restored</h1><p>The single image area is empty. Your internal rescue has been verified.</p><p>Remove the Recovery SD, then restart into internal rescue to install an image. To test the conversion back to GPT, leave the card inserted and restart into Recovery SD instead.</p><div class="actions"><button data-action="restart-rescue">Restart into internal rescue</button><a href="#home">Back to overview</a></div></div>`;return;
+  }
+  if(job.action==='migrate' && job.state==='complete'){
+    main.innerHTML=`${back()}<div class="card panel"><h1>GPT conversion complete</h1><p>Remove the Recovery SD, then restart into internal rescue to install an image.</p><div class="actions"><button data-action="restart-rescue">Restart into internal rescue</button><a href="#gpt">View internal storage</a></div></div>`;return;
+  }
+  if(job.state==='complete' && ['rescue-download','rescue-update'].includes(job.action)){
+    const done=job.action==='rescue-update';main.innerHTML=`${back()}<div class="card panel"><h1>${done?'Internal rescue updated':'ODR download checked'}</h1><p>${done?'The installed build was verified. It will run the next time you start internal rescue.':'The checksum, boot profile and receiver model match. Review the update before installation.'}</p><button data-action="firmware">${done?'Back to device firmware':'Review ODR update'}</button></div>`;return;
+  }
+  const titles = {uploading:'Uploading image…',running:'Working…',complete:'Completed',rebooting:'Restarting…',failed:'Operation failed',disconnected:'Connection lost'};
+  const installed=job.state==='complete' && job.action==='flash';
+  const sdCreated=job.state==='complete' && job.action==='sd';
+  const firmwareDownloaded=job.state==='complete' && job.action==='firmware-download';
+  const firmwareUpdated=job.state==='complete' && job.action==='firmware-update';
+  const backupCreated=job.state==='complete' && job.action==='backup';
+  const networkApplied=job.state==='complete' && job.action==='network';
+  const networkSuccess=networkApplied?'<p>Your Ethernet settings have been applied for this rescue session.</p><div class="actions completion-actions"><button data-action="network">View network settings</button><button class="secondary" data-action="home">Back to overview</button></div>':'';
+  const slot=installed ? device.slots.find(slot=>slot.id===job.target || slot.targetId===job.target) : null;
+  const success=installed ? `<p>${legacyTarget(device)?'Your new internal image is ready.':slot?`Your new image is ready in slot ${slot.number}.`:'Your image is ready.'} Start it now, or return to the overview to install another image.</p><div class="actions completion-actions">${slot?`<button data-action="boot" data-id="${escape(slot.id)}"${disabled(!capable('boot') || !slot.bootable)}>Start new image</button>`:''}<button class="secondary" data-action="home">Back to overview</button></div>`:'';
+  const sdSuccess=sdCreated ? `<p>Your recovery SD card for ${escape(device.modelLabel)} has been written and verified.</p><p><strong>Remove the card, label it “${escape(device.modelLabel)} Recovery” and keep it for emergencies.</strong> Use it only with this model. To check it now, shut down the receiver and start it with this card inserted. ODR must show “Recovery SD” before you begin internal storage maintenance.</p><div class="actions completion-actions"><button data-action="home">Back to overview</button><button class="secondary" data-action="sd">Prepare another SD card</button></div>`:'';
+  const firmwareSuccess=firmwareDownloaded?'<p>The firmware has been downloaded and checked. Review the result to see whether installation is needed.</p><div class="actions completion-actions"><button data-action="firmware">Review firmware</button><button class="secondary" data-action="home">Back to overview</button></div>':firmwareUpdated?'<p>The firmware operation completed successfully. You can return to the overview or check the installed firmware.</p><div class="actions completion-actions"><button data-action="home">Back to overview</button><button class="secondary" data-action="firmware">View firmware</button></div>':'';
+  const backupSuccess=backupCreated?`<p>Your backup is ready.</p><p><strong>Download the backup to your computer now. It will be lost when the receiver restarts.</strong></p><div class="actions completion-actions"><a class="download-button" href="./cgi-bin/api.cgi?action=backup-file&amp;id=${encodeURIComponent(job.id)}" download>Download backup</a><button class="secondary" data-action="home">Back to overview</button></div>`:'';
+  const detailsOpen=job.state==='failed' || main.querySelector('.job-details')?.open;
+  const progress=progressView(job),active=['uploading','running'].includes(job.state);
+  const meter=active?`<div class="job-progress"><div class="progress-heading"><strong>${escape(progress.label)}</strong><span id="progress-percent">${progress.percent===null?'':`${progress.percent.toFixed(1)}%`}</span></div><progress id="job-progress" max="100"${progress.percent===null?'':` value="${progress.percent}"`} aria-label="${escape(progress.label)}"></progress><div id="transfer-details" class="progress-heading small muted"><span>${escape(progress.amount)}</span><span>${escape(progress.speed)}</span></div></div>`:'';
+  main.innerHTML = `${back()}<div class="card panel"><h1 id="job-title">${installed?'Image installed successfully':sdCreated?'SD card created successfully':firmwareDownloaded?'Firmware downloaded successfully':firmwareUpdated?'Firmware update completed':backupCreated?'Backup created successfully':networkApplied?'Ethernet settings applied':titles[job.state] || 'Operation status'}</h1>${installed?success:sdCreated?sdSuccess:firmwareSuccess || backupSuccess || networkSuccess || (job.state === 'disconnected' ? '<p>The result could not be confirmed. Reconnect to check the operation.</p><a href="./#job">Reconnect</a>' : `<p class="small muted">${job.state === 'uploading' ? 'Keep this browser tab open until the transfer finishes.' : 'You can leave this page and return to view the operation.'}</p>`)}${meter}<details class="job-details"${detailsOpen?' open':''}><summary>Details</summary><pre id="job-log">${escape(terminalText(job.log))}</pre></details>${job.state === 'complete' && ['prepare','download'].includes(job.action) ? '<button data-action="load-ready">Choose destination slot</button>' : ''}</div>`;
+}
+async function jobStatus() {
+  const reply = await fetch('./cgi-bin/api.cgi?action=status', {cache:'no-store',signal:AbortSignal.timeout(10000)});
+  if (!reply.ok) throw new Error('Cannot read operation status');
+  const result = await reply.json();
+  if (!['idle','uploading','running','complete','failed','rebooting'].includes(result.state) || typeof result.id !== 'string' || typeof result.log !== 'string') throw new Error('Invalid operation status');
+  return result;
+}
+async function pollJob() {
+  const id = job?.id;
+  if (!id || pollingJob === id) return;
+  pollingJob = id;
+  try {
+    while (job?.id === id && ['uploading','running','rebooting'].includes(job.state)) {
+      await new Promise(resolve=>setTimeout(resolve,1000));
+      let next;
+      try {next=await jobStatus();}
+      catch(error) {
+        if(job.action!=='network')throw error;
+        // Renegotiation can interrupt HTTP. Allow a bounded reconnect period.
+        for(let attempt=0;attempt<12 && !next;attempt++) {
+          await new Promise(resolve=>setTimeout(resolve,2000));
+          try {next=await jobStatus();} catch(retryError) { /* Keep waiting for the link. */ }
+        }
+        if(!next)throw error;
+      }
+      if (job?.id !== id) return;
+      if (next.id !== id) throw new Error('Operation identity changed');
+      job = {...next,target:next.target || job.target};
+      if (job.state==='complete' && ['prepare','download','slot-image'].includes(job.action)) {
+        await loadPreparedImage();
+        if(location.hash==='#job') {location.hash=job.action==='slot-image' || sessionStorage.getItem('odr-system-source')==='yes'?'system-sd':'install';sessionStorage.removeItem('odr-system-source');render();}
+      }
+      if(job.state==='complete' && ['flash','network','migrate','restore-legacy'].includes(job.action))await loadDevice().catch(()=>notify('Operation completed. Reload to refresh storage information.'));
+      if (location.hash === '#job') jobPage();
+    }
+  } catch (error) {
+    if (job?.id === id) {
+      job = {...job,state:job.action==='boot'?(job.state==='rebooting'?'boot-offline':'boot-unconfirmed'):'disconnected'};
+      if (location.hash === '#job') jobPage();
+      else notify(job.action==='boot'?'Start requested. Check the TV for the installed image.':'Connection lost. Open the operation status to reconnect.');
+    }
+  } finally { if (pollingJob === id) pollingJob = null; }
+}
+window.addEventListener('hashchange',render);
+try {
+  if(demo)device=demoDevice();
+  else {
+    await loadDevice();
+    if (device.mode === 'rescue') {
+      try { const previous = await jobStatus(); if (previous.id && (['uploading','running','rebooting'].includes(previous.state) || ['prepare','download'].includes(previous.action) || location.hash === '#job')) job = previous; }
+      catch (error) { if (location.hash === '#job') throw error; }
+      if(location.hash==='#install' || location.hash==='#system-sd') {try {await loadPreparedImage();} catch(error) {currentStep=1;}}
+    }
+  }
+  const banner=document.querySelector('#mode-banner');banner.hidden=!demo;
+  banner.textContent=demo?'Interaction preview · sample data · no downloads, flashing or restarts':'';
+  document.querySelector('#connection').textContent=demo?'Preview':device.modelLabel;
+  document.querySelector('#device-model').textContent=device.modelLabel;
+  render();
+  if(location.hash==='#firmware' && !demo)void refreshFirmware();
+  if (['uploading','running','rebooting'].includes(job?.state)) void pollJob();
+}catch(error){main.innerHTML=`<div class="card panel"><h1>Connection unavailable</h1><p>${escape(error.message)}</p><a href="./">Reconnect</a></div>`;document.querySelector('#connection').textContent='Not connected';}

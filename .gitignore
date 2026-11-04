@@ -1,0 +1,9 @@
+/vendor/*
+!/vendor/manifest.sha256
+/backend/fixtures/uboot-dreamtwo-known-old.bin
+/inputs.sha256
+/installer/install-odr.sh
+/README.txt
+/build/
+/out/
+__pycache__/

@@ -1,0 +1,20 @@
+ODR Open Dream Rescue native UI test port
+
+Based on dreambox-bootmenu by OE-Alliance (Copyright 2026), GPL-3.0-only.
+Source: https://github.com/oe-alliance/dreambox-bootmenu
+Local reference commit: e951143d33d2b7a16c2c781e77bae8186a8f34df
+
+odr-render.c adapts the portable glyph decoding/rendering and centered menu
+layout from src/gfx.h and src/styles.h. odr-bootconfig.c adapts the bounded
+section parser from src/menu.c to read-only partition/title matching.
+odr-remote.c adapts the IR/BT handover and hold policy to Linux evdev input.
+Hardware interfaces are Linux-specific replacements; no bare-metal code runs.
+
+fonts/bootmenu-fonts.h       <- src/fonts.h
+fonts/bootmenu-fonts-bold.h  <- src/fonts_bold.h
+fonts/bootmenu-fonts-small.h <- src/fonts_small.h
+These contain glyphs rendered from Google's Roboto fonts (Apache-2.0).
+License copies: licenses/ODR-GPL-3.0.txt and licenses/Roboto-LICENSE.txt.
+
+OpenRecoveryManager is the palette/reference for dark surfaces and blue focus.
+Its LVGL, TrueType font implementation and device action code are not linked.

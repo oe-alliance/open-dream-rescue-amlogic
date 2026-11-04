@@ -1,0 +1,14 @@
+Android C bootimage packer sources, for the target ARM64 runtime.
+Repository: https://android.googlesource.com/platform/system/core
+Tag: android-5.1.1_r1
+Commit: eb255708970f4723afa45ebc842de25ac9488235
+Recovered from the existing OE source mirror on build server .112.
+Files: mkbootimg/mkbootimg.c, mkbootimg/bootimg.h, libmincrypt/sha.c,
+       libmincrypt/NOTICE, include/mincrypt/{sha.h,hash-internal.h}
+Licenses: mkbootimg is Apache-2.0; mincrypt SHA-1 and its headers are
+BSD-3-Clause. See each upstream file header, libmincrypt/NOTICE and
+../Apache-2.0.txt. Preserve the BSD notices when distributing the binary.
+Uses Android v0; no ramdisk is selected with --ramdisk NONE.
+This packages kernels; it does not sign or modify the Amlogic first-stage loader.
+Local correction: cast the first SHA-1 input byte to uint32_t before shifting
+it by 24 bits. This removes signed-shift undefined behavior for binary data.

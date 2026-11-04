@@ -1,0 +1,23 @@
+ODR 1.0: preserved vendor components
+
+Kernel, model-specific DTBs and Dream modules are taken byte-for-byte from
+the user's supplied Loader124 image, SHA256:
+341effe0eaecdc83c5124e562e811532626b1abbb570e0b96cbf64ff7ab55aaf
+
+They are a matched baseline, not newly compiled kernel/driver source.
+Kernel modules include proprietary Dream stb-core, boxsec, ble, dreambox_rc2
+and lcd; fp-dev advertises GPL metadata but its matching source is not in
+this workspace. Original identities are listed in vendor/manifest.sha256.
+The kernel's corresponding source/licensing and redistribution permissions
+must be tracked when preparing a public release; the input is user-supplied.
+
+Original model-specific U-Boot and FIP payloads are included for SD creation
+and compatibility checks. New static C helpers implement firmware updates;
+the old flash-nrf52 executable and its dynamic libraries are not packaged.
+nRF52 firmware is downloaded from the model's GitHub catalogue and checked
+against the supported original payload identities. CRLF and LF HEX files
+are accepted only for the independently checked equivalent original data.
+tpmd, tpm-ca and legacy writer binaries are excluded. No firmware update
+is performed automatically.
+The ordinary installed bootloader is expected to load the Android bootimage.
+This package does not establish a new OEM signing method or bootloader key.

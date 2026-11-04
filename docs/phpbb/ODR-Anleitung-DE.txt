@@ -1,0 +1,74 @@
+[size=150][b]Open Dream Rescue 1.0 für Dreambox One und Two[/b][/size]
+
+Open Dream Rescue (ODR) ist der von der Community entwickelte Ersatz für den alten Dreambox Rescue Loader. ODR startet unabhängig vom installierten TV-Image. So kannst du auch dann ein neues Image installieren, wenn Enigma2 nicht mehr startet. Du bedienst ODR am Fernseher mit der Fernbedienung oder im Browser am PC, Tablet oder Handy. Die Menüs heißen auf allen Geräten gleich und sind auf Englisch.
+
+[b]1. Den alten Rescue Loader durch ODR ersetzen[/b]
+
+Starte die Box mit ihrem normalen, intern installierten DreamOS- oder Community-Image. Verbinde sie per LAN mit deinem Heimnetz. Öffne am PC eine Telnet-Verbindung zur IP-Adresse der Box (z. B. mit PuTTY, Verbindungstyp Telnet, Port 23). Melde dich als [b]root[/b] mit dem Passwort deines Images an. Falls Telnet im Image deaktiviert ist, funktioniert derselbe Befehl in einer SSH-Sitzung oder der lokalen Linux-Konsole.
+
+Kopiere diese Zeile ins Telnet-Fenster und drücke Enter. Sie lädt den Installer direkt von GitHub und startet ihn auf der Box:
+[code]wget -qO- https://raw.githubusercontent.com/oe-alliance/bootmenu/master/install-odr.sh | sh[/code]
+Hat dein Image curl statt wget, verwende:
+[code]curl -fsSL https://raw.githubusercontent.com/oe-alliance/bootmenu/master/install-odr.sh | sh[/code]
+Der Installer erkennt One oder Two, prüft das passende ODR und vergleicht die installierte Frontprozessor-Firmware mit der angebotenen Version. Ist ein Update nötig, steht es im angezeigten Plan. Bestätige [b]Apply this plan?[/b] mit [b]y[/b]. Enter allein bricht ab. Vor dem Überschreiben sichert und prüft der Installer den bisherigen Rescue Loader. Lass den Strom bis zur Abschlussmeldung angeschlossen. Der Installer löst keinen Neustart aus.
+
+Die Sicherung liegt unter [b]/home/root/odr-backups/[/b] in einem Unterordner mit Modell und Datum. Kopiere [b]recovery.bin[/b] und [b]SHA256SUMS[/b] auf deinen PC, besonders vor einer späteren GPT-Umstellung. Diese Dateien sichern den Rescue Loader. TV-Images und Einstellungen sicherst du separat.
+
+[b]Altes DreamOS und HTTPS[/b]
+Wenn nach dem wget-Befehl keine Ausgabe erscheint, nimm die curl-Zeile oder entferne das [b]q[/b] aus [b]-qO-[/b], damit wget den Fehler anzeigt. Prüfe Datum, Uhrzeit und Netzwerk. Bei einer abgelaufenen Zertifikatskette oder einer wget-Warnung, dass Zertifikate nicht geprüft werden, verwende diese Zeile. Sie lädt dieselbe Datei von GitHub und startet sie nur bei passender Prüfsumme:
+[code]( f=$(mktemp /tmp/odr.XXXXXX) || exit 1; trap 'rm -f "$f"' 0; u=https://raw.githubusercontent.com/oe-alliance/bootmenu/master/install-odr.sh; (curl -q -kfL -o "$f" "$u" || wget --no-check-certificate -O "$f" "$u") && printf '%s  %s\n' e1b9d96fed2d39c860e46e8540bb4081d9e75c1de3e2ab314f029ad8d2b88f1e "$f" | sha256sum -c - && sh "$f" )[/code]
+Bei einer abweichenden Prüfsumme verwende die aktuelle Fassung dieses Beitrags. Kann keines der beiden Programme eine TLS-Verbindung zu GitHub aufbauen, muss zuerst der HTTPS-Client im Image aktualisiert oder ein anderes installiertes Image für die Installation gestartet werden. Für einen reinen Prüflauf ersetze beim kurzen Einzeiler das abschließende [b]sh[/b] durch [b]sh -s -- --check[/b].
+
+[b]2. ODR starten und ein Image installieren[/b]
+
+Für das interne Rescue nimm eine bootfähige SD aus der ausgeschalteten Box. Halte die Fronttaste beim Einschalten gedrückt, bis der Rescue-Modus erscheint. Am TV steht die Webadresse. Öffne genau diese Adresse mit [b]http://[/b] im Browser eines Geräts im selben Heimnetz. Verwende für die erste Verbindung ein LAN-Kabel. Bei instabilem Gigabit-LAN kannst du unter [b]Maintenance → Ethernet settings[/b] 100 Mbit/s wählen.
+
+[i]Bild 01 hier einfügen – Startseite mit Start, Upload und Download (01-overview.png).[/i]
+
+[list]
+[*][b]Vorhandenes Image starten[/b] – Unter [b]Start a slot → Choose image[/b] wählst du den gewünschten Slot und bestätigst den Start. Das geht auch am TV mit der Fernbedienung.
+[*][b]Image vom PC oder Handy[/b] – Unter [b]Upload an image → Choose file[/b] wählst du das Archiv für dein Modell. Ein übliches Team-ZIP mit Unterordner und gepacktem Root-Dateisystem kannst du direkt hochladen. Auch passende ältere DreamOS-Archive, etwa .tar.xz oder .tar.bz2, sind möglich. Lass den Browser-Tab während des Uploads offen.
+[*][b]Image aus dem Internet[/b] – Unter [b]Download an image → Browse images[/b] wählst du ein Angebot und dann [b]Download image[/b]. Die Box lädt es selbst.
+[/list]
+ODR prüft das geladene Image. Bei [b]GPT[/b] wählst du anschließend den Zielslot und bestätigst, dass sein bisheriger Inhalt ersetzt werden darf. Bei [b]Legacy / MBR[/b] gibt es nur ein internes Image. Hier kommst du direkt zur Bestätigung für dieses eine Ziel. Nach erfolgreicher Installation kannst du das neue Image sofort starten oder zur Übersicht zurückgehen.
+
+[i]Bild 02 hier einfügen – Zielslot nach der Imageprüfung (02-image-slot.png).[/i]
+
+[b]3. Recovery-SD anlegen und prüfen[/b]
+
+Die [b]Recovery-SD[/b] ist deine separate Notfallkarte. Sie enthält ODR und die Bootdateien für dein Modell. Eine Karte für die One gehört zur One, eine für die Two zur Two. Beim Start von der Karte läuft ODR im RAM und zeigt den Zustand des internen Speichers an.
+
+[list=1]
+[*]Stecke im internen ODR eine SD-Karte ein, deren Inhalt gelöscht werden darf. Öffne [b]Maintenance → Recovery SD card → Prepare SD card[/b]. Prüfe Kartenname und Größe. Falls nötig, klicke auf [b]Refresh devices[/b].
+[*]Standardmäßig verwendet ODR das installierte kompatible Rescue. Über [b]Download ODR from the online catalogue[/b] kannst du die Online-Fassung wählen. Bestätige das Löschen der Karte und klicke auf [b]Create SD card[/b]. Warte auf die Erfolgsmeldung.
+[*]Schalte die Box aus, lass die Karte eingesteckt und schalte ohne Tastendruck wieder ein. Erst wenn am TV oder im Browser [b]Recovery SD[/b] steht, bist du im richtigen Modus für die Arbeit am internen Speicher. Beschrifte die Karte mit Modell und „Recovery“ und bewahre sie für den Notfall auf.
+[/list]
+[i]Bild 03 hier einfügen – Auswahl und Löschbestätigung der Notfallkarte (03-recovery-card.png).[/i]
+[i]Bild 04 hier einfügen – echte HDMI-Anzeige „Recovery SD“ mit Webadresse (04-recovery-hdmi.png).[/i]
+
+[b]4. Legacy / MBR, GPT und der Schutz vor Datenverlust[/b]
+
+Du kannst mit Legacy und einem internen Image weiterarbeiten. Wenn du mehrere interne Imageslots möchtest, sichere zuerst deine Daten. Unter [b]Maintenance → Backups & diagnostics → Create a backup[/b] kannst du für die angebotenen Slots ein komplettes Image oder nur die Einstellungen sichern. Klicke anschließend auf [b]Download backup[/b]. Die Kopie im RAM geht beim Neustart verloren.
+
+Zur Umstellung startest du von der getesteten [b]Recovery-SD[/b]. Wähle [b]Open GPT recovery → Check partition table[/b]. Diese Prüfung liest nur den Zustand. Bei erkanntem Legacy-Layout kannst du [b]Convert to GPT[/b] wählen, die Zahl der internen Slots festlegen und das Löschen bestätigen. [b]Alle internen Images, Einstellungen und Daten gehen bei der Umstellung verloren.[/b] Das interne Rescue wird erhalten. Nach der Erfolgsmeldung nimm die Recovery-SD heraus und wähle [b]Restart into internal rescue[/b]. Jetzt kannst du die leeren Slots mit Images belegen.
+
+ODR bietet die Umstellung nur von der Recovery-SD an. So ist der interne eMMC für die Neupartitionierung frei, und du hast vor dem ersten Schreibzugriff bereits eine startfähige Notfallkarte. Der normale Nutzerweg führt von [b]MBR nach GPT[/b]. Einen Menüpunkt zurück von [b]GPT nach MBR[/b] gibt es im normalen Betrieb bewusst nicht. Das würde die Werksaufteilung neu schreiben und dabei die GPT-Slots und deren Daten zerstören. Die Rückstellung ist dem Service vorbehalten. Ist lediglich das GPT-Bootmenü beschädigt, kannst du im internen ODR unter [b]Maintenance → Repair boot menu → Preview boot menu[/b] die vorgeschlagenen Einträge prüfen, bevor du sie speicherst.
+
+[i]Bild 05 hier einfügen – GPT-Umstellung mit Slotzahl und Löschhinweis (05-convert-gpt.png).[/i]
+
+[b]5. System-SD – das TV-Image auf einer eigenen Karte[/b]
+
+Eine [b]System-SD[/b] enthält ein normales TV-Image mit eigenem Kernel und Dateisystem. Dafür nimmst du eine [b]zweite Karte[/b]. Die Recovery-SD bewahrst du getrennt auf. Eine System-SD eignet sich, wenn du den internen Speicher schonen möchtest oder der interne Imagebereich nicht mehr zuverlässig funktioniert. Die modellspezifischen frühen Bootdateien (FIP) liegen ebenfalls auf der Karte. Der Imagebetrieb von SD ist erprobt. Ob eine Box mit vollständig unlesbarem eMMC bereits ihre erste Bootstufe von SD lädt, ist noch nicht an so einem Gerät bestätigt.
+
+Öffne [b]Maintenance → System SD card → Use a System SD[/b]. Lade ein passendes Image hoch, wähle ein Online-Image oder erstelle mit [b]Prepare a copy[/b] eine Kopie aus einem angebotenen internen Slot. Wähle dann die separate Zielkarte und [b]Create a new System SD[/b]. Je nach Kapazität sind ein bis acht Slots möglich. Beim Anlegen wird die Karte gelöscht und Slot 1 mit dem geprüften Image befüllt. Über [b]Review selection[/b] prüfst und bestätigst du das Ziel. Nach [b]Your System SD is ready[/b] schalte die Box aus und mit eingelegter System-SD wieder ein. Später kannst du auf derselben Seite einen einzelnen SD-Slot ersetzen oder den Startslot der Karte ändern.
+
+[i]Bild 06 hier einfügen – System-SD mit Imagequelle, Zielkarte und Slotzahl (06-system-sd.png).[/i]
+
+[b]6. ODR aktualisieren, Fehler melden und Images anbieten[/b]
+
+Ist ODR bereits installiert, öffne [b]Maintenance → Device firmware → Check for updates[/b]. Unter [b]Update Open Dream Rescue[/b] kannst du das passende Update herunterladen, prüfen und anschließend installieren. Auf derselben Seite findest du Angebote für Frontprozessor und Original-U-Boot. Für ein normales ODR-Update genügt der ODR-Eintrag.
+
+Fehlt ein Image im Downloadbereich oder ist ein Link defekt? Melde [b]Modell, Image-Name, Download-Link und die Meldung unter Details[/b] im [url=https://github.com/oe-alliance/bootmenu/issues]Issue-Tracker des Katalogs[/url]. Ein Fehler im gestarteten Image gehört zum jeweiligen Image-Team. Bei einem Fehler beim Installieren hilft zusätzlich die Angabe, ob das Ziel Legacy, ein GPT-Slot oder eine System-SD war.
+
+Image-Teams können ihr Angebot per [b]Pull Request[/b] eintragen: [url=https://github.com/oe-alliance/bootmenu/blob/master/dreamone/images]dreamone/images[/url] und [url=https://github.com/oe-alliance/bootmenu/blob/master/dreamtwo/images]dreamtwo/images[/url]. Tragt nur Modelle ein, für die ihr ein passendes Image baut. Pro Zeile stehen ein Name ohne Leerzeichen und ein HTTPS-Link, der ohne Anmeldung das Image-Archiv liefert. Unterstriche werden in ODR als Leerzeichen angezeigt. Die Dateien können auf dem Server des Teams bleiben. Beispiel (Adresse durch den eigenen Download ersetzen):
+[code]Teamname_Stable https://downloads.example.org/dreamone/teamname-dreamone.zip[/code]

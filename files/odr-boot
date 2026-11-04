@@ -1,0 +1,73 @@
+#!/bin/sh
+export PATH=/sbin:/bin:/usr/sbin:/usr/bin
+# Refuse accidental invocation from a running installed image.
+[ -f /etc/odr-live-root ] && [ "$(readlink /proc/1/exe)" = /bin/busybox ] || exit 1
+mkdir -p /run/lighttpd /run/odr /var/log /var/tmp /data /mnt/odr-data
+chmod 700 /run/odr
+/usr/sbin/odr-boot-profile "$(cat /proc/cmdline)" > /run/odr/boot-profile.next || :
+read -r boot_profile sd_model < /run/odr/boot-profile.next
+printf '%s\n' "$boot_profile" > /run/odr/boot-profile
+case "$boot_profile:$sd_model" in sd-recovery:one|sd-recovery:two) printf '%s\n' "$sd_model" > /run/odr/sd-model ;; esac
+rm -f /run/odr/boot-profile.next
+hostname odr
+echo /sbin/mdev > /proc/sys/kernel/hotplug
+mdev -s
+# Register and verify factory identity before UI/HTTP can read model proc files.
+# Loading boxsec concurrently with model readers can trip the old kernel driver.
+for module in stb/stb-core core/boxsec fp/fp-dev fp/ble ir/dreambox_rc2 lcd/lcd; do
+  insmod "/lib/modules/4.9/extra/$module.ko" >> /run/odr-boot.log 2>&1 || :
+done
+mdev -s
+# Match the existing rescue display activation, without choosing a new HDMI mode.
+/usr/sbin/odr-boot-slot --model > /run/odr/model || :
+if [ "$boot_profile" = sd-recovery ]; then
+  /usr/sbin/odr-cache-recovery >> /run/odr-boot.log 2>&1 || echo 'Recovery SD source could not be verified and cached' >> /run/odr-boot.log
+fi
+if [ -r /sys/class/display/mode ]; then
+  mode=$(cat /sys/class/display/mode)
+  case "$mode" in ''|invalid) ;; *) printf '%s\n' "$mode" > /sys/class/display/mode ;; esac
+fi
+[ ! -w /sys/class/graphics/fb0/blank ] || echo 0 > /sys/class/graphics/fb0/blank
+# Map the framebuffer onto the active HDMI mode (the old fbscaled service's job).
+fb=/sys/class/graphics/fb0
+if [ -w "$fb/free_scale_axis" ] && [ -r /sys/class/display/vinfo ]; then
+  axis=$(fbset | awk '/geometry/ {print 0, 0, $2 - 1, $3 - 1; exit}')
+  # Match the pixel fields exactly; screen_real_width/height are physical size.
+  window=$(awk '$1=="width:" {w=$2} $1=="height:" {h=$2} END {if (w>0 && h>0) print 0, 0, w-1, h-1}' /sys/class/display/vinfo)
+  if [ -n "$axis" ] && [ -n "$window" ]; then
+    printf '%s\n' "$axis" > "$fb/free_scale_axis"
+    printf '%s\n' "$window" > "$fb/window_axis"
+    echo 65537 > "$fb/free_scale"
+  fi
+fi
+
+# Copy only boot-menu metadata into RAM. ext4 journal replay must remain disabled.
+if [ "$boot_profile" = internal ]; then
+emmc=
+ambiguous=0
+for node in /sys/class/block/mmcblk*; do
+  [ -r "$node/device/type" ] || continue
+  [ "$(cat "$node/device/type")" = MMC ] || continue
+  if [ -n "$emmc" ]; then ambiguous=1; else emmc=${node##*/}; fi
+done
+if [ "$ambiguous" = 0 ] && [ -n "$emmc" ]; then
+  data=
+  for node in /sys/class/block/"$emmc"p*; do
+    [ -r "$node/uevent" ] || continue
+    if grep -qx 'PARTNAME=dreambox-data' "$node/uevent"; then
+      if [ -n "$data" ]; then ambiguous=1; else data=/dev/${node##*/}; fi
+    fi
+  done
+  if [ "$ambiguous" = 0 ] && [ -n "$data" ] && mount -t ext4 -o ro,noload "$data" /mnt/odr-data; then
+    if [ -f /mnt/odr-data/bootconfig.txt ]; then
+      head -c 65537 /mnt/odr-data/bootconfig.txt > /data/bootconfig.txt
+    fi
+    umount /mnt/odr-data || echo 'Data unmount failed; no write actions enabled' >> /run/odr-boot.log
+  fi
+fi
+fi
+ip link set lo up
+if ip link set eth0 up; then
+  udhcpc -i eth0 -b -t 5 -T 3 -s /etc/udhcpc.script -p /run/udhcpc.pid >> /run/odr-network.log 2>&1 &
+fi
+echo 'ODR: Ethernet DHCP, HTTP port 80, Telnet port 23, FTP port 21.'

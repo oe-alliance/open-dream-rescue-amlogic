@@ -1,0 +1,15 @@
+#!/bin/sh
+export PATH=/sbin:/bin:/usr/sbin:/usr/bin
+[ -f /etc/odr-rescue ] && [ "$(readlink /proc/1/exe)" = /bin/busybox ] || exit 1
+read -r model </run/odr/model || exit 1
+case "$model" in one|two) ;; *) exit 1 ;; esac
+# Cache verified fields as data; never evaluate output as shell instructions.
+# Init runs this once in the background, so missing hardware cannot hold up boot.
+if /usr/sbin/odr-device-identity --read-fields "$model" >/run/odr/device-identity.next 2>/run/odr-identity.log; then
+  chmod 600 /run/odr/device-identity.next
+  mv /run/odr/device-identity.next /run/odr/device-identity
+else
+  rm -f /run/odr/device-identity.next
+fi
+# The fallback code is available only after the identity probe has finished.
+: > /run/odr/identity-checked
