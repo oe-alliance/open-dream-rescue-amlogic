@@ -61,6 +61,8 @@ export ODR_TOOLS_ARCHIVES=/pfad/zu/recovery-tool-archives
 (cd "$ODR_TOOLS_ARCHIVES" && sha256sum -c "$repo/recovery-tools.sha256")
 ```
 
+Auf dem Projektbuilder `.112` lagen die geprüften Archive bei diesem Build unter `/home/oe1/odr-rescue-1.0-20261101/offline-archives` und `/home/oe1/odr-rescue-1.0-20261101/recovery-tool-archives`. Diese beiden Verzeichnisse können direkt als `ODR_ARCHIVES` und `ODR_TOOLS_ARCHIVES` verwendet werden.
+
 ## 3. Eigenständigen Build starten
 
 Im Repository-Stamm ausführen, nachdem die Variablen aus den vorigen Abschnitten gesetzt sind:
