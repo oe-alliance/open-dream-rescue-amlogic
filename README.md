@@ -6,7 +6,7 @@ ODR ist das eigenständige Recovery-System für die beiden Amlogic-Dreamboxen. E
 
 - **WLAN im Rescue:** One und Two sollen einen eigenen Access Point bereitstellen, damit Handy oder PC auch ohne LAN-Kabel auf das Webinterface zugreifen können. SSID, Passwort und Webadresse sollen am HDMI angezeigt werden. Die Box vergibt die IP-Adresse per DHCP. Ein Name über mDNS ist optional. Beim Test auf beiden Modellen auch die 32-MiB-Grenze des internen Rescue prüfen.
 - **Recovery-SD herunterfahren:** Wer ODR von der Recovery-SD gestartet hat, soll die Box über einen Button **Shut down** ausschalten können, um danach die Karte zu entnehmen.
-- **U-Boot-Prüfung vor der eMMC-Umstellung:** Die Meldung `compatible signed internal U-Boot (No error information)` soll erklären, warum die Vorprüfung abbricht: bekannter älterer U-Boot, unbekannter Inhalt, abweichendes Modell oder Lesefehler. Dabei anzeigen, dass dieser Versuch noch keine eMMC-Daten geändert hat. Den Firmware-Update-Hinweis nur bei einem erkannten älteren U-Boot für das passende Modell anbieten.
+- **U-Boot vor der eMMC-Umstellung auf One und Two:** Erkennt der GPT-Assistent einen älteren Original-U-Boot des richtigen Modells, soll er das passende signierte Update zur Installation anbieten: auf der One die One-Datei, auf der Two die Two-Datei. Nach Bestätigung den vorhandenen Firmware-Updater verwenden. Erst nach erfolgreicher Rückleseprüfung die GPT-Vorprüfung erneut ausführen. Ist der passende U-Boot bereits aktuell, geht die Vorprüfung direkt weiter. Bei unbekanntem Inhalt, Modellkonflikt oder Lesefehler soll ODR den konkreten Grund nennen und vor jeder Änderung am eMMC abbrechen.
 
 ## Aufbau
 
