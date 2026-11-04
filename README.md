@@ -6,7 +6,12 @@ ODR ist das eigenständige Recovery-System für die beiden Amlogic-Dreamboxen. E
 
 - **WLAN im Rescue:** One und Two sollen einen eigenen Access Point bereitstellen, damit Handy oder PC auch ohne LAN-Kabel auf das Webinterface zugreifen können. SSID, Passwort und Webadresse sollen am HDMI angezeigt werden. Die Box vergibt die IP-Adresse per DHCP. Ein Name über mDNS ist optional. Beim Test auf beiden Modellen auch die 32-MiB-Grenze des internen Rescue prüfen.
 - **Recovery-SD herunterfahren:** Wer ODR von der Recovery-SD gestartet hat, soll die Box über einen Button **Shut down** ausschalten können, um danach die Karte zu entnehmen.
-- **U-Boot als Teil der GPT-Umstellung auf One und Two:** Die reine Vorprüfung liest den internen U-Boot und zeigt im Umstellungsplan an, ob ein Update erforderlich ist. Mit der Bestätigung der GPT-Umstellung startet der gesamte Ablauf. Bei einem bekannten älteren Original-U-Boot installiert ODR automatisch den aktuellen signierten U-Boot des erkannten Modells (One für One, Two für Two) und prüft ihn durch Rücklesen. Erst danach darf die Partitionierung beginnen. Ein bereits aktueller U-Boot wird übersprungen. Bei unbekanntem U-Boot, Modellkonflikt, Lesefehler oder fehlgeschlagenem Update bleibt die Partitionstabelle unverändert. Ein separater Besuch im Firmware-Menü ist nicht erforderlich.
+
+## Firmware vor der GPT-Umstellung (ODR 1.0, Build v41)
+
+Die Recovery-SD gibt die GPT-Umstellung nur frei, wenn der modellgerechte Original-U-Boot aktuell ist und der Frontprozessor auf der One **1.15**, auf der Two **1.14** meldet. Andernfalls führt der Hinweis zu **Maintenance → Device firmware**. Firmware dort im internen ODR oder auf der Recovery-SD herunterladen, separat bestätigen und die Rückleseprüfung abwarten. Anschließend GPT erneut öffnen. Das Bestätigen der GPT-Umstellung löst kein Firmware-Update aus.
+
+Im Legacy-Layout prüft ODR sowohl die ersten 4 MiB der geprüften internen Dream-MPT als auch die separate eMMC-Hardwarepartition `boot0`. Für das manuell bestätigte Firmware-Update muss die alte Version nicht in Dreams Hashliste stehen. Ein unbekannter Hash wird als aktualisierbar angezeigt. Auf Legacy-Geräten bereitet ODR ein leeres oder unbekanntes `boot0` zuerst aus dem werksseitigen Bootbereich und dem geprüften neuen U-Boot vor. Das Update verlangt eine eindeutig identifizierte Box, den passenden signierten Original-Download und einen lesbaren internen Zielbereich. Widersprüchliche Modelle und Lesefehler sperren den Schreibvorgang. Der Firmware-Updater sichert geänderte Bootbereiche im RAM unter `/run/odr/bootloader-backup-*/` und prüft sie nach dem Schreiben. Im GPT-Layout prüft er U-Boot ausschließlich in `boot0`.
 
 ## Aufbau
 

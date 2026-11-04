@@ -23,6 +23,7 @@
 #include "kernel-image.h"
 #include "layout-check.h"
 #include "firmware-boot.h"
+#include "firmware-media.h"
 #include "sha256.h"
 #include "legacy-layout.h"
 #include "service-mode.h"
@@ -131,9 +132,12 @@ static int hardware(const char *cid,int apply,int reverse,char rescue_hash[65],u
 	     strlen(cached)==32&&eq("/sys/block/mmcblk1/device/cid",cached)&&strcmp(cached,cid)&&odr_kernel_file("/run/odr/recovery.bootimg",model,"/dev/ram0",err,sizeof(err)),"same booted Recovery SD and checked RAM payload");
 	snprintf(path,sizeof(path),"/usr/share/odr/vendor/dream%s/fip.bin",model);int vendor=open(path,O_RDONLY|O_NOFOLLOW),sd=open("/dev/mmcblk1",O_RDONLY|O_NOFOLLOW);
 	char h[65];need(vendor>=0&&sd>=0&&!fstat(vendor,&st)&&st.st_size==4*MIB&&odr_sha256_fd(vendor,0,4*MIB,h)&&hash(sd,0,4*MIB,h),"model-specific signed SD prefix");close(sd);close(vendor);
-	struct odr_bootloader_identity boot;int b=open(DISK "boot0",O_RDONLY|O_NOFOLLOW);
-	need(b>=0&&odr_bootloader_identify_fd(b,&boot)&&boot.current&&!strcmp(boot.model,model),"compatible signed internal U-Boot");close(b);
-	need(eq("/proc/stb/fp/fp_version",!strcmp(model,"one")?"1.15":"1.14"),"compatible front processor firmware");
+	struct odr_boot_media media;char fp[32]="";
+	const char *why=odr_boot_media_open(&media,model,cid);
+	row("/proc/stb/fp/fp_version",fp,sizeof(fp));
+	if(!why)why=odr_gpt_firmware_blocker(&media,model,fp);
+	odr_boot_media_close(&media);
+	if(why){fprintf(stderr,"GPT blocked: %s No partition changes were made.\n",why);exit(1);}
 	char *readres[]={"/usr/sbin/odr-sd-card","--extract-rescue",reverse?DISK "p3":"/dev/recovery","internal.bootimg",model,NULL};
 	need(invoke(readres),"installed model-specific Android rescue");int r=open("internal.bootimg",O_RDONLY|O_NOFOLLOW);char header[2048];
 	need(r>=0&&!fstat(r,&st)&&st.st_size>2048&&(uint64_t)st.st_size<=32*MIB&&pread(r,header,sizeof(header),0)==sizeof(header)&&memchr(header+64,0,512)&&strstr(header+64,"odr.boot=internal")&&odr_sha256_fd(r,0,st.st_size,rescue_hash),"installed internal ODR profile and digest");*rescue_size=st.st_size;close(r);unlink("internal.bootimg");
@@ -142,7 +146,7 @@ static int hardware(const char *cid,int apply,int reverse,char rescue_hash[65],u
 	need(fd>=0&&!fstat(fd,&st)&&S_ISBLK(st.st_mode)&&st.st_rdev==makedev(179,0)&&!ioctl(fd,BLKSSZGET,&sector)&&sector==512&&!ioctl(fd,BLKGETSIZE64,&capacity)&&
 	     row("/sys/block/mmcblk0/size",s,sizeof(s))&&strtoull(s,NULL,10)==capacity/512&&!strcmp(odr_check_layout(fd,capacity/512,true),reverse?"gpt-both":"legacy")&&hash(fd,132*MIB,*rescue_size,rescue_hash),"exclusive internal eMMC, original layout, same internal recovery");
 	if(reverse){
-		b=open(DISK "boot0",O_RDONLY|O_NOFOLLOW|O_CLOEXEC);
+		struct odr_bootloader_identity boot;int b=open(DISK "boot0",O_RDONLY|O_NOFOLLOW|O_CLOEXEC);
 		need(b>=0 && odr_bootloader_identify_fd(b,&boot) && boot.current && !strcmp(boot.model,model),"receiver's signed boot0 as restoration source");
 		const char *why=odr_legacy_plan(fd,b,capacity,head);close(b);if(why)need(0,why);
 	}

@@ -16,4 +16,7 @@ bool odr_bootloader_matches(int fd, const uint8_t *bytes, size_t length);
  * supplies exclusive descriptors and a new, empty backup file. */
 bool odr_bootloader_replace(int fd, const uint8_t *bytes, size_t length,
                            int backup, size_t capacity, bool block_device);
+bool odr_bootloader_write_verified(int fd, size_t offset, const uint8_t *bytes, size_t length,
+                                  int backup, size_t capacity, bool block_device);
+bool odr_bootloader_force_ro(const char *path, const char *value);
 #endif

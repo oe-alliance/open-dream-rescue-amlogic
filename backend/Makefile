@@ -16,8 +16,8 @@ test-system-layout: test-system-layout.c system-layout.c system-layout.h
 odr-system-sd: system-sd.c system-layout.c system-layout.h image-store.c $(MODEL) kernel-image.c $(PROGRESS) $(SHA_SOURCE)
 	$(CC) $(CFLAGS) $(SHA_FLAGS) system-sd.c system-layout.c image-store.c $(MODEL) kernel-image.c progress.c $(SHA_SOURCE) $(LDFLAGS) -o $@
 
-odr-gpt: gpt-migrate.c legacy-layout.c legacy-layout.h service-mode.c service-mode.h layout-check.c layout-check.h slot-storage.c slot-storage.h kernel-image.c kernel-image.h $(MODEL) $(SHA_SOURCE)
-	$(CC) $(CFLAGS) $(SHA_FLAGS) gpt-migrate.c legacy-layout.c service-mode.c layout-check.c slot-storage.c kernel-image.c $(MODEL) $(SHA_SOURCE) $(LDFLAGS) -o $@
+odr-gpt: gpt-migrate.c legacy-layout.c legacy-layout.h service-mode.c service-mode.h layout-check.c layout-check.h slot-storage.c slot-storage.h kernel-image.c kernel-image.h $(MODEL) $(SHA_SOURCE) firmware-media.c firmware-media.h
+	$(CC) $(CFLAGS) $(SHA_FLAGS) gpt-migrate.c legacy-layout.c service-mode.c layout-check.c slot-storage.c kernel-image.c firmware-media.c $(MODEL) $(SHA_SOURCE) $(LDFLAGS) -o $@
 
 odr-image-install: image-install.c image-store.c image-store.h slot-storage.c layout-check.c slot-storage.h config-file.c config-file.h bootconfig.c bootconfig.h $(MODEL) device-model.h kernel-image.c kernel-image.h $(SHA_SOURCE) $(PROGRESS)
 	$(CC) $(CFLAGS) $(SHA_FLAGS) image-install.c image-store.c slot-storage.c layout-check.c config-file.c bootconfig.c $(MODEL) kernel-image.c progress.c $(SHA_SOURCE) $(LDFLAGS) -o $@
@@ -30,8 +30,8 @@ ARCHIVE_LIBS ?= -larchive -llzma -lbz2 -lz -lm
 odr-image-archive: image-archive.c
 	$(CC) $(CFLAGS) $(ARCHIVE_CFLAGS) image-archive.c $(LDFLAGS) $(ARCHIVE_LIBS) -o $@
 
-odr-api: firmware.c firmware.h api.c service-mode.c service-mode.h rescue-update.c slot-storage.c kernel-image.c layout-check.c layout-check.h backup-name.c backup-name.h $(MODEL) device-model.h ota.c ota.h image-store.c image-store.h $(SHA_SOURCE) $(PROGRESS)
-	$(CC) $(CFLAGS) $(SHA_FLAGS) -I$(UI) api.c service-mode.c rescue-update.c slot-storage.c kernel-image.c layout-check.c backup-name.c firmware.c $(MODEL) ota.c image-store.c progress.c $(SHA_SOURCE) $(UI)/odr-state.c $(UI)/odr-bootconfig.c $(UI)/rescue-info.c $(LDFLAGS) -o $@
+odr-api: firmware.c firmware.h api.c service-mode.c service-mode.h rescue-update.c slot-storage.c kernel-image.c layout-check.c layout-check.h backup-name.c backup-name.h $(MODEL) device-model.h ota.c ota.h image-store.c image-store.h $(SHA_SOURCE) $(PROGRESS) firmware-media.c firmware-media.h
+	$(CC) $(CFLAGS) $(SHA_FLAGS) -I$(UI) api.c service-mode.c rescue-update.c slot-storage.c kernel-image.c layout-check.c backup-name.c firmware.c firmware-media.c $(MODEL) ota.c image-store.c progress.c $(SHA_SOURCE) $(UI)/odr-state.c $(UI)/odr-bootconfig.c $(UI)/rescue-info.c $(LDFLAGS) -o $@
 
 test-ota: test-ota.c ota.c ota.h $(SHA_SOURCE) $(PROGRESS)
 	$(CC) $(CFLAGS) $(SHA_FLAGS) test-ota.c ota.c progress.c $(SHA_SOURCE) $(LDFLAGS) -o $@
@@ -60,8 +60,8 @@ check: test-device-identity test-network test-bootconfig test-kernel-image test-
 
 .PHONY: all check
 
-test-legacy: test-legacy.c gpt-migrate.c legacy-layout.c service-mode.c layout-check.c slot-storage.c kernel-image.c $(MODEL) $(SHA_SOURCE)
-	$(CC) $(CFLAGS) $(SHA_FLAGS) test-legacy.c legacy-layout.c service-mode.c layout-check.c slot-storage.c kernel-image.c $(MODEL) $(SHA_SOURCE) $(LDFLAGS) -o $@
+test-legacy: test-legacy.c gpt-migrate.c legacy-layout.c service-mode.c layout-check.c slot-storage.c kernel-image.c $(MODEL) $(SHA_SOURCE) firmware-media.c firmware-media.h
+	$(CC) $(CFLAGS) $(SHA_FLAGS) test-legacy.c legacy-layout.c service-mode.c layout-check.c slot-storage.c kernel-image.c firmware-media.c $(MODEL) $(SHA_SOURCE) $(LDFLAGS) -o $@
 
 test-backup-name: test-backup-name.c backup-name.c backup-name.h
 	$(CC) $(CFLAGS) test-backup-name.c backup-name.c $(LDFLAGS) -o $@
@@ -69,11 +69,11 @@ test-backup-name: test-backup-name.c backup-name.c backup-name.h
 odr-backup: backup.c backup-stage.h $(MODEL) slot-storage.c layout-check.c $(PROGRESS)
 	$(CC) $(CFLAGS) $(ARCHIVE_CFLAGS) backup.c $(MODEL) slot-storage.c layout-check.c progress.c $(LDFLAGS) $(ARCHIVE_LIBS) -o $@
 
-odr-firmware-boot: firmware-boot-main.c firmware-boot.h $(MODEL) slot-storage.c layout-check.c
-	$(CC) $(CFLAGS) firmware-boot-main.c $(MODEL) slot-storage.c layout-check.c $(LDFLAGS) -o $@
+odr-firmware-boot: firmware-boot-main.c firmware-boot.h $(MODEL) slot-storage.c layout-check.c firmware-media.c firmware-media.h
+	$(CC) $(CFLAGS) firmware-boot-main.c firmware-media.c $(MODEL) slot-storage.c layout-check.c $(LDFLAGS) -o $@
 
-odr-nrf52: nrf52.c $(MODEL) $(PROGRESS)
-	$(CC) $(CFLAGS) nrf52.c $(MODEL) progress.c $(LDFLAGS) -o $@
+odr-nrf52: nrf52.c $(MODEL) $(PROGRESS) firmware-media.c firmware-media.h slot-storage.c layout-check.c
+	$(CC) $(CFLAGS) nrf52.c $(MODEL) progress.c firmware-media.c slot-storage.c layout-check.c $(LDFLAGS) -o $@
 
 test-firmware: test-firmware.c firmware.c rescue-update.c kernel-image.c ota.c sha256.c $(PROGRESS) $(SHA_SOURCE)
 	$(CC) $(CFLAGS) $(SHA_FLAGS) test-firmware.c firmware.c rescue-update.c kernel-image.c ota.c sha256.c progress.c $(SHA_SOURCE) $(LDFLAGS) -o $@
@@ -81,8 +81,8 @@ test-firmware: test-firmware.c firmware.c rescue-update.c kernel-image.c ota.c s
 test-firmware-boot: test-firmware-boot.c firmware-boot.c sha256.c
 	$(CC) $(CFLAGS) test-firmware-boot.c firmware-boot.c sha256.c $(LDFLAGS) -o $@
 
-test-nrf52: test-nrf52.c nrf52.c $(MODEL) $(PROGRESS)
-	$(CC) $(CFLAGS) -Wno-unused-function test-nrf52.c $(MODEL) progress.c $(LDFLAGS) -o $@
+test-nrf52: test-nrf52.c nrf52.c $(MODEL) $(PROGRESS) firmware-media.c firmware-media.h slot-storage.c layout-check.c
+	$(CC) $(CFLAGS) -Wno-unused-function test-nrf52.c $(MODEL) progress.c firmware-media.c slot-storage.c layout-check.c $(LDFLAGS) -o $@
 
 odr-network: network-link.c network-policy.h
 	$(CC) $(CFLAGS) network-link.c $(LDFLAGS) -o $@

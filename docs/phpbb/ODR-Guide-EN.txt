@@ -16,7 +16,7 @@ Look under [b]/home/root/odr-backups/[/b] for a folder named after the model and
 
 [b]Old DreamOS images and HTTPS[/b]
 If wget produces no output, try the curl command or remove the [b]q[/b] from [b]-qO-[/b] to see the error. Check the receiver’s date, time and network. If its certificate chain has expired, or wget warns that it does not verify certificates, use this line. It fetches the same file from GitHub and only runs it if its checksum matches:
-[code]( f=$(mktemp /tmp/odr.XXXXXX) || exit 1; trap 'rm -f "$f"' 0; u=https://raw.githubusercontent.com/oe-alliance/bootmenu/master/install-odr.sh; (curl -q -kfL -o "$f" "$u" || wget --no-check-certificate -O "$f" "$u") && printf '%s  %s\n' e1b9d96fed2d39c860e46e8540bb4081d9e75c1de3e2ab314f029ad8d2b88f1e "$f" | sha256sum -c - && sh "$f" )[/code]
+[code]( f=$(mktemp /tmp/odr.XXXXXX) || exit 1; trap 'rm -f "$f"' 0; u=https://raw.githubusercontent.com/oe-alliance/bootmenu/master/install-odr.sh; (curl -q -kfL -o "$f" "$u" || wget --no-check-certificate -O "$f" "$u") && printf '%s  %s\n' af7b2762af85503f3d8c33394b3585db81438b1574956b893d6bc79ab382235e "$f" | sha256sum -c - && sh "$f" )[/code]
 If the checksum differs, use the current version of this post. If neither tool can establish a TLS connection to GitHub, first update the HTTPS client in the image or start another installed image to run the installer. For a check without installing, replace the final [b]sh[/b] in the short command with [b]sh -s -- --check[/b].
 
 [b]2. Start ODR and install an image[/b]
@@ -49,6 +49,8 @@ The [b]Recovery SD[/b] is a dedicated emergency card. It contains ODR and the bo
 [b]4. Legacy / MBR, GPT and protection against data loss[/b]
 
 You can keep Legacy and continue using one internal image. If you want multiple internal image slots, back up your data first. Under [b]Maintenance → Backups & diagnostics → Create a backup[/b], you can save a complete image or just the settings for the slots offered. Select [b]Download backup[/b] afterwards. The temporary copy in RAM is lost on restart.
+
+From build v41, ODR checks the internal U-Boot and front processor firmware before enabling GPT conversion. If an update is needed, open [b]Maintenance → Device firmware → Check for updates[/b]. Install the offered U-Boot for your model first, then update the front processor if needed (One 1.15, Two 1.14). You can do this from the Recovery SD or from internal ODR. Wait for the success message, then reopen the GPT page. If your Recovery SD uses an older build, recreate it with the new build.
 
 Start the receiver from your tested [b]Recovery SD[/b] and select [b]Open GPT recovery → Check partition table[/b]. This check only reads the layout. If ODR detects Legacy, choose [b]Convert to GPT[/b], select the number of internal slots and confirm the erase. [b]Conversion erases all internal images, settings and data.[/b] It preserves internal rescue. When conversion succeeds, remove the Recovery SD and choose [b]Restart into internal rescue[/b]. You can then install images in the empty slots.
 

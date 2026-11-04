@@ -123,7 +123,7 @@ cp -a "$ODR_SOURCE/backend" "$ODR_WORK/backend-host"
 ASAN_OPTIONS=detect_leaks=1 UBSAN_OPTIONS=halt_on_error=1 make -C "$ODR_WORK/backend-host" CC=gcc AOSP="$ODR_SOURCE/tools/aosp-mkbootimg" UI="$ODR_SOURCE/sources/ui" \
   CFLAGS='-O1 -g -std=c99 -Wall -Wextra -Werror -fsanitize=address,undefined -fno-omit-frame-pointer' LDFLAGS= ARCHIVE_CFLAGS="-I$tools/deps/include" ARCHIVE_LIBS="${ODR_HOST_ARCHIVE_LIBS:--l:libarchive.so.13}" all check > "$out/backend-host-tests.log" 2>&1
 make -C "$ODR_WORK/backend-host" CC=gcc AOSP="$ODR_SOURCE/tools/aosp-mkbootimg" CFLAGS='-O1 -g -std=c99 -Wall -Wextra -Werror -fsanitize=address,undefined -fno-omit-frame-pointer' LDFLAGS= test-legacy >> "$out/backend-host-tests.log" 2>&1
-ASAN_OPTIONS=detect_leaks=1 UBSAN_OPTIONS=halt_on_error=1 "$ODR_WORK/backend-host/test-legacy" "$ODR_SOURCE/vendor" >> "$out/backend-host-tests.log" 2>&1
+ASAN_OPTIONS=detect_leaks=1 UBSAN_OPTIONS=halt_on_error=1 "$ODR_WORK/backend-host/test-legacy" "$ODR_SOURCE/vendor" "$ODR_SOURCE/backend/fixtures/uboot-dreamtwo-known-old.bin" >> "$out/backend-host-tests.log" 2>&1
 ASAN_OPTIONS=detect_leaks=1 UBSAN_OPTIONS=halt_on_error=1 sh "$ODR_SOURCE/backend/test-backup.sh" "$ODR_WORK/backend-host/odr-backup" "$ODR_WORK/backend-host" > "$out/backup-host-tests.log" 2>&1
 cp -a "$ODR_SOURCE/backend" "$ODR_WORK/backend-arm64"
 make -C "$ODR_WORK/backend-arm64" CC="$cc" AOSP="$ODR_SOURCE/tools/aosp-mkbootimg" UI="$ODR_SOURCE/sources/ui" \
@@ -131,7 +131,7 @@ make -C "$ODR_WORK/backend-arm64" CC="$cc" AOSP="$ODR_SOURCE/tools/aosp-mkbootim
 "$qemu" "$ODR_WORK/backend-arm64/test-bootconfig" > "$out/backend-arm64-tests.log"
 make -C "$ODR_WORK/backend-arm64" CC="$cc" test-system-layout >> "$out/backend-build.log"
 "$qemu" "$ODR_WORK/backend-arm64/test-system-layout" "$ODR_SOURCE/vendor" >> "$out/backend-arm64-tests.log"
-"$qemu" "$ODR_WORK/backend-arm64/test-legacy" "$ODR_SOURCE/vendor" >> "$out/backend-arm64-tests.log"
+"$qemu" "$ODR_WORK/backend-arm64/test-legacy" "$ODR_SOURCE/vendor" "$ODR_SOURCE/backend/fixtures/uboot-dreamtwo-known-old.bin" >> "$out/backend-arm64-tests.log"
 "$qemu" "$ODR_WORK/backend-arm64/test-kernel-image" >> "$out/backend-arm64-tests.log"
 "$qemu" "$ODR_WORK/backend-arm64/test-ota" >> "$out/backend-arm64-tests.log"
 "$qemu" "$ODR_WORK/backend-arm64/test-firmware" >> "$out/backend-arm64-tests.log"

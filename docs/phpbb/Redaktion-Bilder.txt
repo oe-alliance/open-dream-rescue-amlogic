@@ -17,4 +17,4 @@ Vor dem Posten die zu dieser Prüfsumme gehörende install-odr.sh im Stamm von o
 wget -qO- https://raw.githubusercontent.com/oe-alliance/bootmenu/master/install-odr.sh | sh -s -- --check
 
 Bei späteren Änderungen des Installers die Prüfsumme in der Zertifikats-Ausweichzeile in beiden Sprachfassungen aktualisieren. SHA-256 der hier vorbereiteten Datei:
-e1b9d96fed2d39c860e46e8540bb4081d9e75c1de3e2ab314f029ad8d2b88f1e
+af7b2762af85503f3d8c33394b3585db81438b1574956b893d6bc79ab382235e

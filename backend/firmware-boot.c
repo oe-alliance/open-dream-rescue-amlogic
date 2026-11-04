@@ -2,6 +2,7 @@
 #define _GNU_SOURCE
 #include <errno.h>
 #include <fcntl.h>
+#include <fcntl.h>
 #include <linux/fs.h>
 #include <stdlib.h>
 #include <stdio.h>
@@ -95,19 +96,45 @@ bool odr_bootloader_matches(int fd, const uint8_t *bytes, size_t length)
 	return true;
 }
 
-bool odr_bootloader_replace(int fd, const uint8_t *bytes, size_t length, int backup, size_t capacity, bool block_device)
+bool odr_bootloader_force_ro(const char *path, const char *value)
+{
+	int fd=open(path,O_WRONLY|O_CLOEXEC|O_NOFOLLOW);
+	if(fd<0)return false;
+	bool ok=write(fd,value,1)==1;
+	if(close(fd))ok=false;
+	char actual[8]="";
+	FILE *f=fopen(path,"r");
+	if(!f)return false;
+	ok=ok && fgets(actual,sizeof(actual),f) && actual[0]==value[0] &&
+	   (actual[1]=='\n' || !actual[1]);
+	fclose(f);return ok;
+}
+
+bool odr_bootloader_write_verified(int fd, size_t offset, const uint8_t *bytes, size_t length,
+                                  int backup, size_t capacity, bool block_device)
 {
 	struct stat st;
-	if(capacity<512 || capacity>16*1024*1024 || !length || length>capacity-512 ||
+	if(capacity<512 || capacity>16*1024*1024 || offset>capacity || !length || length>capacity-offset ||
 	   fstat(backup,&st) || !S_ISREG(st.st_mode) || st.st_size)return false;
 	uint8_t *original=malloc(capacity),*actual=malloc(capacity);
 	bool ok=original && actual && read_at(fd,original,capacity,0) && write_at(backup,original,capacity,0) && !fsync(backup) &&
 	        read_at(backup,actual,capacity,0) && !memcmp(original,actual,capacity);
 	if(ok) {
-		/* Only the payload changes. Sector zero and the complete tail survive. */
-		memcpy(original+512,bytes,length);
-		ok=write_at(fd,bytes,length,512) && !fsync(fd) && (!block_device || !ioctl(fd,BLKFLSBUF)) &&
+		memcpy(original+offset,bytes,length);
+		ok=write_at(fd,bytes,length,(off_t)offset) && !fsync(fd) && (!block_device || !ioctl(fd,BLKFLSBUF)) &&
 		   read_at(fd,actual,capacity,0) && !memcmp(original,actual,capacity);
+		if(!ok){
+			bool restored=read_at(backup,original,capacity,0) &&
+			              write_at(fd,original+offset,length,(off_t)offset) && !fsync(fd) &&
+			              (!block_device || !ioctl(fd,BLKFLSBUF)) && read_at(fd,actual,capacity,0) &&
+			              !memcmp(original,actual,capacity);
+			fprintf(stderr,"U-Boot write failed. Original area %s.\n",restored?"restored and verified":"could not be verified");
+		}
 	}
 	free(original);free(actual);return ok;
+}
+
+bool odr_bootloader_replace(int fd, const uint8_t *bytes, size_t length, int backup, size_t capacity, bool block_device)
+{
+	return odr_bootloader_write_verified(fd,512,bytes,length,backup,capacity,block_device);
 }

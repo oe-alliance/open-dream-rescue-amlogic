@@ -26,6 +26,8 @@
 #ifdef ODR_IMAGE_INSTALLER
 #include "firmware-boot.h"
 #include "slot-storage.h"
+#else
+#include "firmware-media.h"
 #endif
 
 #define NRF_FLASH_SIZE (512U * 1024U)
@@ -256,29 +258,9 @@ static bool bootloader_compatible(const char *model)
 	if(fd>=0)close(fd);
 	return ok;
 #else
-	DIR *dir=opendir("/sys/class/block");if(!dir)return false;
-	char disk[64]="",path[256],type[16];struct dirent *entry;unsigned int index;char extra;bool unique=true;
-	while((entry=readdir(dir))) {
-		if(sscanf(entry->d_name,"mmcblk%u%c",&index,&extra)!=1)continue;
-		snprintf(path,sizeof(path),"/sys/class/block/mmcblk%u/device/type",index);FILE *file=fopen(path,"r");
-		if(!file)continue;
-		bool mmc=fgets(type,sizeof(type),file) && !strcmp(type,"MMC\n");fclose(file);
-		if(!mmc)continue;
-		if(*disk)unique=false;
-		snprintf(disk,sizeof(disk),"mmcblk%u",index);
-	}
-	closedir(dir);if(!unique || !*disk)return false;
-	snprintf(path,sizeof(path),"/dev/%sboot0",disk);int actual=open(path,O_RDONLY|O_CLOEXEC|O_NOFOLLOW);
-	snprintf(path,sizeof(path),"/usr/share/odr/vendor/dream%s/u-boot.bin",model);int expected=open(path,O_RDONLY|O_CLOEXEC|O_NOFOLLOW);
-	struct stat a,b;bool ok=actual>=0 && expected>=0 && !fstat(actual,&a) && S_ISBLK(a.st_mode) && !fstat(expected,&b) &&
-	                        S_ISREG(b.st_mode) && b.st_size>=1024*1024 && b.st_size<=4*1024*1024 && lseek(actual,512,SEEK_SET)==512;
-	uint8_t x[4096],y[4096];
-	for(off_t offset=0;ok && offset<b.st_size;) {
-		size_t n=b.st_size-offset>(off_t)sizeof(x)?sizeof(x):(size_t)(b.st_size-offset);
-		ok=read(actual,x,n)==(ssize_t)n && read(expected,y,n)==(ssize_t)n && !memcmp(x,y,n);offset+=(off_t)n;
-	}
-	if(actual>=0)close(actual);
-	if(expected>=0)close(expected);
+	struct odr_boot_media m;
+	bool ok=!odr_boot_media_open(&m,model,NULL) && odr_boot_media_current(&m);
+	odr_boot_media_close(&m);
 	return ok;
 #endif
 }

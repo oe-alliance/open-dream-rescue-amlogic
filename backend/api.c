@@ -27,6 +27,7 @@
 #include "progress.h"
 #include "firmware.h"
 #include "firmware-boot.h"
+#include "firmware-media.h"
 #include "backup-name.h"
 #include "layout-check.h"
 #include "service-mode.h"
@@ -184,27 +185,17 @@ static void device_identity(void)
 	putchar('}');
 }
 
-static const char *bootloader_label(bool *current,char sha256[65])
+static const char *firmware_state(const char *model, const char *fp, bool *current, bool *supported, char sha[65], const char **blocker)
 {
-	*current=false;DIR *dir=opendir("/sys/class/block");struct dirent *entry;char disk[32]="";bool ambiguous=false;
-	while(dir && (entry=readdir(dir))) {
-		unsigned int index;char extra,path[256],type[16];
-		if(sscanf(entry->d_name,"mmcblk%u%c",&index,&extra)!=1)continue;
-		snprintf(path,sizeof(path),"/sys/class/block/mmcblk%u/device/type",index);
-		if(!line(path,type,sizeof(type)) || strcmp(type,"MMC"))continue;
-		if(*disk)ambiguous=true;
-		snprintf(disk,sizeof(disk),"mmcblk%u",index);
-	}
-	if(dir)closedir(dir);
-	if(ambiguous || !*disk)return "Not identified";
-	char path[64];snprintf(path,sizeof(path),"/dev/%sboot0",disk);
-	int fd=open(path,O_RDONLY|O_CLOEXEC|O_NOFOLLOW);struct stat st;struct odr_bootloader_identity identity;
-	bool ok=fd>=0 && !fstat(fd,&st) && S_ISBLK(st.st_mode) && odr_bootloader_identify_fd(fd,&identity);
-	if(fd>=0)close(fd);
-	if(!ok)return "Unrecognized bootloader";
-	*current=identity.current;
-	snprintf(sha256,65,"%s",identity.sha256);
-	return identity.current?"Original Dreambox U-Boot":"Recognized Dreambox U-Boot";
+	struct odr_boot_media media;
+	const char *reason=odr_boot_media_open(&media,model,NULL);
+	*supported=!reason && !odr_boot_media_blocker(&media);
+	*current=!reason && odr_boot_media_current(&media);
+	if(*current)snprintf(sha,65,"%s",media.boot_id.sha256);
+	const char *label=reason?reason:odr_boot_media_label(&media);
+	*blocker=reason?reason:odr_gpt_firmware_blocker(&media,model,fp);
+	odr_boot_media_close(&media);
+	return label;
 }
 
 static void overview(void)
@@ -229,17 +220,22 @@ static void overview(void)
 	char *legacy_check[]={"/usr/sbin/odr-boot-slot","--internal-legacy",NULL};
 	bool flash=gpt || (ready&&known&&state.info.layout==RESCUE_LAYOUT_LEGACY&&state.count==1&&run(legacy_check,true)==0);
 	bool migration=ready&&known&&state.sd_recovery&&state.sd_layout==RESCUE_LAYOUT_LEGACY&&!strcmp(state.emmc_status,"available")&&!access("/usr/sbin/odr-gpt",X_OK);
+	bool bootloader_current=false,bootloader_supported=false;char bootloader_sha256[65]="";
+	const char *fw_blocker="Cannot identify this receiver or its internal eMMC.";
+	const char *bootloader=ready && known?firmware_state(model,fp,&bootloader_current,&bootloader_supported,bootloader_sha256,&fw_blocker):fw_blocker;
+	migration=migration && !fw_blocker;
 	bool reverse=ready && known && state.sd_recovery && state.sd_layout==RESCUE_LAYOUT_GPT && odr_service_active(NULL);
 	printf(",\"capabilities\":{\"boot\":%s,\"sd\":%s,\"upload\":%s,\"ota\":%s,\"flash\":%s,\"firmware\":%s,\"backup\":%s,\"migration\":%s,\"legacyRestore\":%s},\"uploadLimit\":%llu,",enabled,enabled,enabled,enabled,flash?"true":"false",enabled,gpt?"true":"false",migration?"true":"false",reverse?"true":"false",(unsigned long long)odr_image_limit());
-	bool bootloader_current=false;char bootloader_sha256[65]="";const char *bootloader=state.sd_recovery?"Not inspected in Recovery SD mode":known?bootloader_label(&bootloader_current,bootloader_sha256):"Unknown";
 	fputs("\"firmware\":{\"bootloader\":", stdout); json(bootloader);
 	printf(",\"bootloaderCurrent\":%s",bootloader_current?"true":"false");
+	printf(",\"bootloaderSupported\":%s",bootloader_supported?"true":"false");
 	fputs(",\"bootloaderSha256\":",stdout);json(bootloader_sha256);
 	fputs(",\"frontprocessor\":", stdout); json(*fp ? fp : "Unknown");
 	fputs("},\"ethernet\":{\"mode\":",stdout);json(state.link_mode);
 	printf(",\"speed\":%u,\"duplex\":",state.link_speed);json(state.link_duplex);
 	fputs(",\"fallback\":",stdout);json(state.link_fallback);
-	printf("},\"migration\":{\"maxSlots\":%u},\"sd\":{\"present\":false},\"hardware\":{\"network\":",migration?5U:0U); networks();
+	printf("},\"migration\":{\"maxSlots\":%u,\"firmwareBlocker\":",migration?5U:0U);json(fw_blocker?fw_blocker:"");
+	fputs("},\"sd\":{\"present\":false},\"hardware\":{\"network\":",stdout); networks();
 	fputs(",\"storage\":", stdout); storage();
 	fputs(",\"identity\":",stdout);device_identity();
 	unsigned long long total = 0, available = 0; char row[256]; FILE *mem = fopen("/proc/meminfo", "r");
@@ -781,6 +777,13 @@ int main(void)
 			if(strcmp(target,"mmcblk0")||!field(body,"cid",cid,sizeof(cid))||strlen(cid)!=32||strspn(cid,"0123456789abcdef")!=32||
 			   !field(body,"slots",kind,sizeof(kind))||strlen(kind)!=1||kind[0]<'1'||kind[0]>'5'||
 			   !field(body,"erase",erase,sizeof(erase))||strcmp(erase,"all"))return error("400 Bad Request","Confirm replacement of the internal layout, images and data");
+			struct odr_boot_media media;char model[16],fp[32]="";
+			if(!odr_device_model(model))return error("409 Conflict","Cannot identify this receiver.");
+			const char *why=odr_boot_media_open(&media,model,cid);
+			line("/proc/stb/fp/fp_version",fp,sizeof(fp));
+			if(!why)why=odr_gpt_firmware_blocker(&media,model,fp);
+			odr_boot_media_close(&media);
+			if(why)return error("409 Conflict",why);
 		}
 		if(!strcmp(action,"network") && strcmp(target,"auto") && strcmp(target,"100") && strcmp(target,"1000"))return error("400 Bad Request","Select a supported Ethernet mode");
 		if(!strcmp(action,"sd") && (!field(body,"cid",cid,sizeof(cid)) || !field(body,"kind",kind,sizeof(kind)) || (strcmp(kind,"recovery") && strcmp(kind,"recovery-online"))))return error("400 Bad Request","Select a recovery card type and card identity");

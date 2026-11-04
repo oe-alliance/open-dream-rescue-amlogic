@@ -16,7 +16,7 @@ Die Sicherung liegt unter [b]/home/root/odr-backups/[/b] in einem Unterordner mi
 
 [b]Altes DreamOS und HTTPS[/b]
 Wenn nach dem wget-Befehl keine Ausgabe erscheint, nimm die curl-Zeile oder entferne das [b]q[/b] aus [b]-qO-[/b], damit wget den Fehler anzeigt. Prüfe Datum, Uhrzeit und Netzwerk. Bei einer abgelaufenen Zertifikatskette oder einer wget-Warnung, dass Zertifikate nicht geprüft werden, verwende diese Zeile. Sie lädt dieselbe Datei von GitHub und startet sie nur bei passender Prüfsumme:
-[code]( f=$(mktemp /tmp/odr.XXXXXX) || exit 1; trap 'rm -f "$f"' 0; u=https://raw.githubusercontent.com/oe-alliance/bootmenu/master/install-odr.sh; (curl -q -kfL -o "$f" "$u" || wget --no-check-certificate -O "$f" "$u") && printf '%s  %s\n' e1b9d96fed2d39c860e46e8540bb4081d9e75c1de3e2ab314f029ad8d2b88f1e "$f" | sha256sum -c - && sh "$f" )[/code]
+[code]( f=$(mktemp /tmp/odr.XXXXXX) || exit 1; trap 'rm -f "$f"' 0; u=https://raw.githubusercontent.com/oe-alliance/bootmenu/master/install-odr.sh; (curl -q -kfL -o "$f" "$u" || wget --no-check-certificate -O "$f" "$u") && printf '%s  %s\n' af7b2762af85503f3d8c33394b3585db81438b1574956b893d6bc79ab382235e "$f" | sha256sum -c - && sh "$f" )[/code]
 Bei einer abweichenden Prüfsumme verwende die aktuelle Fassung dieses Beitrags. Kann keines der beiden Programme eine TLS-Verbindung zu GitHub aufbauen, muss zuerst der HTTPS-Client im Image aktualisiert oder ein anderes installiertes Image für die Installation gestartet werden. Für einen reinen Prüflauf ersetze beim kurzen Einzeiler das abschließende [b]sh[/b] durch [b]sh -s -- --check[/b].
 
 [b]2. ODR starten und ein Image installieren[/b]
@@ -49,6 +49,8 @@ Die [b]Recovery-SD[/b] ist deine separate Notfallkarte. Sie enthält ODR und die
 [b]4. Legacy / MBR, GPT und der Schutz vor Datenverlust[/b]
 
 Du kannst mit Legacy und einem internen Image weiterarbeiten. Wenn du mehrere interne Imageslots möchtest, sichere zuerst deine Daten. Unter [b]Maintenance → Backups & diagnostics → Create a backup[/b] kannst du für die angebotenen Slots ein komplettes Image oder nur die Einstellungen sichern. Klicke anschließend auf [b]Download backup[/b]. Die Kopie im RAM geht beim Neustart verloren.
+
+Ab Build v41 prüft ODR den internen U-Boot und die Frontprozessor-Firmware, bevor es die GPT-Umstellung freigibt. Falls ein Update nötig ist, öffne [b]Maintenance → Device firmware → Check for updates[/b]. Installiere zuerst den angebotenen U-Boot für dein Modell und bei Bedarf die Frontprozessor-Firmware (One 1.15, Two 1.14). Das geht direkt von der Recovery-SD oder aus dem internen ODR. Warte auf die Erfolgsmeldung und öffne die GPT-Seite erneut. Wer eine ältere Recovery-SD hat, erstellt die Karte mit dem neuen Build neu.
 
 Zur Umstellung startest du von der getesteten [b]Recovery-SD[/b]. Wähle [b]Open GPT recovery → Check partition table[/b]. Diese Prüfung liest nur den Zustand. Bei erkanntem Legacy-Layout kannst du [b]Convert to GPT[/b] wählen, die Zahl der internen Slots festlegen und das Löschen bestätigen. [b]Alle internen Images, Einstellungen und Daten gehen bei der Umstellung verloren.[/b] Das interne Rescue wird erhalten. Nach der Erfolgsmeldung nimm die Recovery-SD heraus und wähle [b]Restart into internal rescue[/b]. Jetzt kannst du die leeren Slots mit Images belegen.
 

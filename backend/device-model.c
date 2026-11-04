@@ -60,5 +60,17 @@ bool odr_device_model(char model[16])
 	int fd=open(boot,O_RDONLY|O_CLOEXEC|O_NOFOLLOW);struct stat st;
 	bool ok=fd>=0 && !fstat(fd,&st) && S_ISBLK(st.st_mode) && odr_bootloader_model_fd(fd,model);
 	if(fd>=0)close(fd);
+	/* Some factory Legacy receivers have never populated boot0. Their
+	 * active signed payload starts at sector one of the eMMC user area. */
+	if(!ok){
+		char disk[64],magic[4],header[8];
+		snprintf(disk,sizeof(disk),"/dev/%s",emmc);
+		fd=open(disk,O_RDONLY|O_CLOEXEC|O_NOFOLLOW);
+		ok=fd>=0 && !fstat(fd,&st) && S_ISBLK(st.st_mode) &&
+		   pread(fd,magic,4,36*1048576)==4 && !memcmp(magic,"MPT\0",4) &&
+		   pread(fd,header,8,512)==8 && memcmp(header,"EFI PART",8) &&
+		   odr_bootloader_model_fd(fd,model);
+		if(fd>=0)close(fd);
+	}
 	return ok;
 }

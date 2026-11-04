@@ -1,7 +1,5 @@
 /* SPDX-License-Identifier: GPL-3.0-only */
 #define _GNU_SOURCE
-#include <dirent.h>
-#include <errno.h>
 #include <fcntl.h>
 #include <linux/fs.h>
 #include <linux/magic.h>
@@ -13,16 +11,15 @@
 #include <sys/ioctl.h>
 #include <sys/stat.h>
 #include <sys/statfs.h>
-#include <sys/sysmacros.h>
 #include <unistd.h>
-#include "firmware-boot.h"
-#include "sha256.h"
+#include "device-model.h"
+#include "firmware-media.h"
 #include "slot-storage.h"
 
-static bool text(const char *path,char *value,size_t capacity)
+static bool text(const char *path,char *value,size_t size)
 {
-	FILE *file=fopen(path,"r");if(!file)return false;
-	bool ok=fgets(value,capacity,file)!=NULL;fclose(file);
+	FILE *f=fopen(path,"r");if(!f)return false;
+	bool ok=fgets(value,size,f)!=NULL;fclose(f);
 	if(ok)value[strcspn(value,"\r\n")]=0;
 	return ok;
 }
@@ -30,127 +27,110 @@ static bool text(const char *path,char *value,size_t capacity)
 static bool standalone(void)
 {
 	char init[256];struct statfs fs;struct stat st;
-	ssize_t length=readlink("/proc/1/exe",init,sizeof(init)-1);if(length<0)return false;init[length]=0;
+	ssize_t n=readlink("/proc/1/exe",init,sizeof(init)-1);if(n<0)return false;init[n]=0;
 	return !geteuid() && !access("/etc/odr-rescue",R_OK) && !strcmp(init,"/bin/busybox") &&
 	       !statfs("/",&fs) && (fs.f_type==TMPFS_MAGIC || fs.f_type==RAMFS_MAGIC) &&
 	       !lstat("/run/odr",&st) && S_ISDIR(st.st_mode) && !statfs("/run/odr",&fs) &&
 	       (fs.f_type==TMPFS_MAGIC || fs.f_type==RAMFS_MAGIC);
 }
 
-static bool find_emmc(char name[32],char cid[65])
+static int exclusive(const char *name,int flags)
 {
-	name[0]=0;DIR *dir=opendir("/sys/class/block");if(!dir)return false;
-	struct dirent *entry;bool unique=true;
-	while((entry=readdir(dir))) {
-		unsigned int number;char extra,path[256],type[32];
-		if(sscanf(entry->d_name,"mmcblk%u%c",&number,&extra)!=1)continue;
-		snprintf(path,sizeof(path),"/sys/class/block/mmcblk%u/device/type",number);
-		if(!text(path,type,sizeof(type)) || strcmp(type,"MMC"))continue;
-		if(*name)unique=false;
-		snprintf(name,32,"mmcblk%u",number);
+	int fd=odr_open_boot_device(name,flags|O_EXCL);
+	struct stat st;
+	if(fd>=0 && (fstat(fd,&st) || odr_storage_mounted(st.st_rdev))){close(fd);return -1;}
+	return fd;
+}
+
+static const char *update(struct odr_boot_media *m,const char *model,const char *file)
+{
+	const char *why=odr_boot_media_blocker(m);
+	if(why)return why;
+	uint8_t *payload=NULL;size_t len=0;
+	if(!odr_bootloader_payload(file,model,&payload,&len))return "Invalid signed U-Boot payload for this model.";
+	free(payload);
+	if(odr_boot_media_current(m)){puts("This bootloader is already installed. No write performed.");return NULL;}
+	bool writeboot=m->boot_state!=BOOT_CURRENT,writelegacy=m->legacy && m->legacy_state!=BOOT_CURRENT;
+	struct odr_bootloader_identity before_boot=m->boot_id,before_legacy=m->legacy_id;
+	enum odr_boot_state bootstate=m->boot_state,legacystate=m->legacy_state;
+	char directory[]="/run/odr/bootloader-backup-XXXXXX",path[180],force[128],ro[8],cid[65];
+	if(!mkdtemp(directory))return "Cannot create a private RAM backup directory.";
+	printf("Original boot areas will be saved in %s before writing.\n",directory);
+	int bootbak=-1,legacybak=-1;bool changed=false,blocked=false;
+	sigset_t signals,previous;
+	if(writeboot){
+		snprintf(path,sizeof(path),"%s/original-boot0.bin",directory);
+		bootbak=open(path,O_RDWR|O_CREAT|O_EXCL|O_NOFOLLOW|O_CLOEXEC,0600);
+		if(bootbak<0)return "Cannot create boot0 backup.";
 	}
-	closedir(dir);if(!unique || !*name)return false;
-	char path[128];snprintf(path,sizeof(path),"/sys/class/block/%s/device/cid",name);
-	return text(path,cid,65) && strlen(cid)==32 && strspn(cid,"0123456789abcdef")==32;
-}
-
-static bool same_device(int fd,const char *name)
-{
-	struct stat expected,actual;
-	return odr_storage_device(name,&expected) && !fstat(fd,&actual) && S_ISBLK(actual.st_mode) &&
-	       actual.st_rdev==expected.st_rdev && !odr_storage_mounted(actual.st_rdev);
-}
-
-static bool force_readonly(const char *path,const char *value)
-{
-	int fd=open(path,O_WRONLY|O_CLOEXEC|O_NOFOLLOW);if(fd<0)return false;
-	bool ok=write(fd,value,1)==1;if(close(fd))ok=false;
-	char actual[8];return ok && text(path,actual,sizeof(actual)) && !strcmp(value,actual);
+	if(writelegacy){
+		snprintf(path,sizeof(path),"%s/original-legacy.bin",directory);
+		legacybak=open(path,O_RDWR|O_CREAT|O_EXCL|O_NOFOLLOW|O_CLOEXEC,0600);
+		if(legacybak<0){why="Cannot create Legacy backup.";goto done;}
+	}
+	sigemptyset(&signals);sigaddset(&signals,SIGINT);sigaddset(&signals,SIGTERM);sigaddset(&signals,SIGHUP);sigaddset(&signals,SIGQUIT);
+	if(sigprocmask(SIG_BLOCK,&signals,&previous)){why="Cannot protect firmware update.";goto done;}
+	blocked=true;
+	if(m->legacy){
+		char actual[16],observed[33];
+		if(!odr_legacy_discover(true,actual,observed) || strcmp(model,actual) || strcmp(m->cid,observed)){
+			why="Legacy layout or receiver identity changed.";goto done;
+		}
+		close(m->disk);
+		m->disk=exclusive(m->disk_name,writelegacy?O_RDWR:O_RDONLY);
+		if(m->disk<0){why="The internal Legacy eMMC is busy or unavailable.";goto done;}
+	}
+	if(writeboot){
+		snprintf(force,sizeof(force),"/sys/class/block/%s/force_ro",m->boot_name);
+		if(!text(force,ro,sizeof(ro)) || (strcmp(ro,"0") && strcmp(ro,"1"))){why="Cannot read boot0 write protection.";goto done;}
+		changed=true;
+		if(!odr_bootloader_force_ro(force,"0")){why="Cannot unlock eMMC boot0.";goto done;}
+	}
+	close(m->boot);m->boot=exclusive(m->boot_name,writeboot?O_RDWR:O_RDONLY);
+	uint64_t capacity=0;
+	snprintf(path,sizeof(path),"/sys/class/block/%s/device/cid",m->disk_name);
+	if(m->boot<0 || ioctl(m->boot,BLKGETSIZE64,&capacity) || capacity!=m->boot_bytes ||
+	   !text(path,cid,sizeof(cid)) || strcmp(cid,m->cid)){why="Internal boot area or eMMC identity changed.";goto done;}
+	odr_boot_media_inspect(m,model);
+	if(m->boot_state!=bootstate || strcmp(m->boot_id.sha256,before_boot.sha256) ||
+	   (m->legacy && (m->legacy_state!=legacystate || strcmp(m->legacy_id.sha256,before_legacy.sha256)))){why="U-Boot changed since the firmware check.";goto done;}
+	why=odr_boot_media_install(m,model,file,bootbak,legacybak,true);
+	if(!why)puts("Bootloader written and verified. Recheck the firmware before GPT conversion.");
+done:
+	if(bootbak>=0)close(bootbak);
+	if(legacybak>=0)close(legacybak);
+	if(changed && !odr_bootloader_force_ro(force,ro))why="Could not restore boot0 write protection.";
+	if(blocked)sigprocmask(SIG_SETMASK,&previous,NULL);
+	return why;
 }
 
 int main(int argc,char **argv)
 {
 	setvbuf(stdout,NULL,_IOLBF,0);
-	if(argc==4 && !strcmp(argv[1],"--check-image")) {
-		uint8_t *bytes;size_t length;
-		bool ok=odr_bootloader_payload(argv[2],argv[3],&bytes,&length);free(bytes);
-		if(ok)puts("Bootloader matches the pinned original model payload");
-		else fputs("Bootloader is not the pinned original payload for this model\n",stderr);
+	if(argc==4 && !strcmp(argv[1],"--check-image")){
+		uint8_t *bytes;size_t len;
+		bool ok=odr_bootloader_payload(argv[2],argv[3],&bytes,&len);free(bytes);
+		puts(ok?"Bootloader matches the pinned original model payload":"Bootloader is not the pinned original payload for this model");
 		return ok?0:1;
 	}
 	bool check=argc==2 && (!strcmp(argv[1],"--status") || !strcmp(argv[1],"--check"));
-	if(!check && (argc!=5 || strcmp(argv[1],"--update") || strcmp(argv[4],"--confirmed"))) {
-		fputs("Usage: odr-firmware-boot --status\n       odr-firmware-boot --check-image FILE one|two\n       odr-firmware-boot --update FILE EMMC_CID --confirmed\n",stderr);return 64;
-	}
-	if(!standalone()){fputs("Bootloader access requires standalone ODR in RAM\n",stderr);return 1;}
+	if(!check && (argc!=5 || strcmp(argv[1],"--update") || strcmp(argv[4],"--confirmed")))return 64;
+	char model[16];
+	if(!standalone() || !odr_device_model(model)){fputs("Bootloader access requires standalone ODR on an identified Dreambox.\n",stderr);return 1;}
 	int lock=open("/run/odr/job.lock",O_RDWR|O_CREAT|O_CLOEXEC|O_NOFOLLOW,0600);
-	if(lock<0 || flock(lock,LOCK_EX|LOCK_NB) || !access("/run/odr/reboot-pending",F_OK)) {
-		if(lock>=0)close(lock);
-		fputs("Another recovery operation or restart is active\n",stderr);return 1;
+	if(lock<0 || flock(lock,LOCK_EX|LOCK_NB) || !access("/run/odr/reboot-pending",F_OK)){
+		fputs("Another recovery operation or restart is active.\n",stderr);return 1;
 	}
-	int result=1,fd=-1,backup=-1;uint8_t *payload=NULL;bool changed_ro=false,signals_blocked=false;
-	char emmc[32],cid[65],boot[48],path[128],force[160],original_ro[8],backup_path[256]="";size_t length=0;
-	sigset_t blocked,previous;struct odr_bootloader_identity identity;
-	if(!find_emmc(emmc,cid) || (!check && strcmp(cid,argv[3])))goto done;
-	snprintf(boot,sizeof(boot),"%sboot0",emmc);snprintf(path,sizeof(path),"/dev/%s",boot);
-	fd=open(path,O_RDONLY|O_CLOEXEC|O_NOFOLLOW|O_EXCL);
-	uint64_t capacity=0;
-	if(fd<0 || !same_device(fd,boot) || ioctl(fd,BLKGETSIZE64,&capacity) || capacity<1024*1024 || capacity>16*1024*1024)goto done;
-	if(!odr_bootloader_identify_fd(fd,&identity)) {
-		if(check){puts("{\"status\":\"unknown\",\"model\":null}");result=0;}
-		else fputs("Refusing to overwrite an unknown bootloader\n",stderr);
-		goto done;
-	}
-	char reported[32]="";
-	if(text("/proc/stb/info/model",reported,sizeof(reported)) && *reported && strcmp(reported,identity.model)) {
-		fputs("Bootloader identity contradicts the receiver model\n",stderr);goto done;
-	}
-	if(check) {
-		printf("{\"status\":\"%s\",\"model\":\"%s\",\"device\":\"%s\",\"cid\":\"%s\",\"bytes\":%zu,\"sha256\":\"%s\"}\n",identity.current?"original":"recognized",identity.model,boot,cid,identity.size,identity.sha256);
-		result=0;goto done;
-	}
-	if(!odr_bootloader_payload(argv[2],identity.model,&payload,&length) || length>capacity-512) {
-		fputs("Downloaded bootloader is not the pinned original model payload\n",stderr);goto done;
-	}
-	if(odr_bootloader_matches(fd,payload,length)) {
-		puts("This bootloader is already installed. No write performed.");result=0;goto done;
-	}
-	char again[32],cid_again[65];
-	if(!find_emmc(again,cid_again) || strcmp(emmc,again) || strcmp(cid,cid_again))goto done;
-	char directory[]="/run/odr/bootloader-backup-XXXXXX";
-	if(!mkdtemp(directory))goto done;
-	snprintf(backup_path,sizeof(backup_path),"%s/original-boot0.bin",directory);
-	backup=open(backup_path,O_RDWR|O_CREAT|O_EXCL|O_CLOEXEC|O_NOFOLLOW,0600);if(backup<0)goto done;
-	char metadata[256];snprintf(metadata,sizeof(metadata),"%s/identity.txt",directory);
-	int info=open(metadata,O_WRONLY|O_CREAT|O_EXCL|O_CLOEXEC|O_NOFOLLOW,0600);
-	if(info<0)goto done;
-	bool recorded=dprintf(info,"model=%s\ncid=%s\ndevice=%s\ncapacity=%llu\nprevious_payload_sha256=%s\n",identity.model,cid,boot,(unsigned long long)capacity,identity.sha256)>0 && !fsync(info);
-	if(close(info))recorded=false;
-	if(!recorded)goto done;
-	snprintf(force,sizeof(force),"/sys/class/block/%s/force_ro",boot);
-	if(!text(force,original_ro,sizeof(original_ro)) || (strcmp(original_ro,"0") && strcmp(original_ro,"1")))goto done;
-	/* Defer ordinary termination until force_ro has been restored. A hard
-	 * power loss/SIGKILL cannot be recovered by a userspace cleanup handler. */
-	sigemptyset(&blocked);sigaddset(&blocked,SIGINT);sigaddset(&blocked,SIGTERM);sigaddset(&blocked,SIGHUP);sigaddset(&blocked,SIGQUIT);
-	if(sigprocmask(SIG_BLOCK,&blocked,&previous))goto done;
-	signals_blocked=true;
-	changed_ro=true;if(!force_readonly(force,"0"))goto done;
-	close(fd);fd=open(path,O_RDWR|O_CLOEXEC|O_NOFOLLOW|O_EXCL);
-	struct odr_bootloader_identity current;uint64_t current_capacity=0;
-	if(fd<0 || !same_device(fd,boot) || ioctl(fd,BLKGETSIZE64,&current_capacity) || current_capacity!=capacity ||
-	   !odr_bootloader_identify_fd(fd,&current) || strcmp(current.sha256,identity.sha256))goto done;
-	printf("Backing up %s and updating its bootloader...\n",boot);
-	if(!odr_bootloader_replace(fd,payload,length,backup,(size_t)capacity,true)) {
-		fprintf(stderr,"Bootloader update failed; original boot area backup: %s\n",backup_path);goto done;
-	}
-	printf("Bootloader written and complete boot area verified. Original backup: %s\n",backup_path);
-	result=0;
-done:
-	if(fd>=0)close(fd);
-	if(backup>=0)close(backup);
-	if(changed_ro && !force_readonly(force,original_ro)) {fputs("Could not restore the boot area's original read-only setting\n",stderr);result=1;}
-	free(payload);close(lock);
-	if(signals_blocked)sigprocmask(SIG_SETMASK,&previous,NULL);
-	if(result)fputs("Bootloader operation did not complete successfully\n",stderr);
-	return result;
+	struct odr_boot_media m;
+	const char *why=odr_boot_media_open(&m,model,check?NULL:argv[3]);
+	if(!why && check){
+		const char *status=odr_boot_media_blocker(&m)?"unknown":odr_boot_media_current(&m)?"original":
+			m.boot_state==BOOT_UNKNOWN || (m.legacy && m.legacy_state==BOOT_UNKNOWN)?"update-available":"recognized";
+		printf("{\"status\":\"%s\",\"model\":\"%s\",\"device\":\"%s\",\"cid\":\"%s\",\"bytes\":%zu,\"sha256\":\"%s\",\"boot0\":\"%s\",\"legacy\":\"%s\"}\n",
+		       status,model,m.boot_name,m.cid,m.boot_id.size,m.boot_id.sha256,odr_boot_area_label(m.boot_state),
+		       m.legacy?odr_boot_area_label(m.legacy_state):"not applicable");
+	}else if(!why)why=update(&m,model,argv[2]);
+	odr_boot_media_close(&m);close(lock);
+	if(why)fprintf(stderr,"Bootloader: %s\n",why);
+	return why?1:0;
 }
