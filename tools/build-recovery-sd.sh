@@ -15,8 +15,8 @@ cc -O2 -std=c99 -Wall -Wextra -Werror -DODR_SD_TOOLS="\"$tools\"" \
   "$ODR_SOURCE/backend/kernel-image.c" "$ODR_SOURCE/tools/aosp-mkbootimg/libmincrypt/sha.c" \
   -o "$ODR_WORK/sd-builder"
 for model in one two; do
-  payload="$out/odr-recovery-1.0-dream$model.bootimg"
-  "$ODR_WORK/sd-builder" --prepare-recovery "$out/odr-rescue-1.0-dream$model.bootimg" "$model" "$payload"
-  "$ODR_WORK/sd-builder" --image "$model" recovery "$payload" "$ODR_SOURCE/vendor" "$out/odr-recovery-1.0-dream$model.sdimg"
+  payload="$out/odr-recovery-1.1-dream$model.bootimg"
+  "$ODR_WORK/sd-builder" --prepare-recovery "$out/odr-rescue-1.1-dream$model.bootimg" "$model" "$payload"
+  "$ODR_WORK/sd-builder" --image "$model" recovery "$payload" "$ODR_SOURCE/vendor" "$out/odr-recovery-1.1-dream$model.sdimg"
 done
 sh "$ODR_SOURCE/tools/test-boot-profile.sh" "$root/usr/sbin/odr-boot-profile"

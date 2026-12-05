@@ -36,14 +36,21 @@ On the live One, Linux instead provides:
   dreambox remote control (bluetooth le)
   dreambox remote control (native)
   dreambox advanced remote control (native)
-The test discovers these evdev devices by capability/name, never event number.
-When those Dream drivers exist, redundant aml_keypad is skipped. It does not
-take exclusive grabs. The same key across IR/BT within250ms is treated as a
+The UI discovers evdev devices by capability, never by fixed event number.
+It also keeps aml_keypad when Dream drivers exist: the native devices can be
+present without delivering keys. It does not take exclusive grabs.
+The same key across IR/BT within250ms is treated as a
 handover; up/down repeats after400ms at most every80ms. OK/EXIT never repeat.
 Physical IR/BT presses still require a hardware test. The final initramfs must
 load the matched fp_dev/stb_core/dreambox_rc2 driver stack; the raw U-Boot UART
 reader cannot run alongside those Linux drivers. Pairing and battery/firmware
 queries are not implemented here. No frontprocessor writes or updates.
+
+Both model DTBs already include the Dream IR addresses 0x32, 0x33, 0x34 and
+0x35; the matching dreambox_rc2 module also contains both NEC layouts.
+For reports of a non-working remote, capture Linux input events without
+taking over the display: recovery-ui-odr --monitor-inputs 60
+The monitor includes devices rejected by the normal UI capability check.
 
 Build
 -----

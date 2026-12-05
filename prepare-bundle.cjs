@@ -26,7 +26,7 @@ function prepare(destination) {
   }
   try {
     const files = execFileSync('git', ['ls-files', '-z', '--', 'build.sh', 'build-recovery-tools.sh',
-      'pack-rootfs.sh', 'run-bitbake.sh', 'README.md', 'VENDOR-NOTICE.txt', 'busybox.fragment',
+      'pack-rootfs.sh', 'run-bitbake.sh', 'build-wifi-tools.sh', 'wifi-tools.sha256', 'tests/test-wifi.sh', 'README.md', 'VENDOR-NOTICE.txt', 'busybox.fragment',
       'recovery-tools.sha256', 'classes', 'conf', 'recipes', 'sources', 'backend', 'files', 'tools',
       'verify-image.cjs', 'verify-sd.cjs', vendorList, ':(exclude)sources/web/tests/**'],
       {cwd: source, encoding: 'utf8'}).split('\0').filter(Boolean);

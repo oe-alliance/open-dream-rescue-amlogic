@@ -17,4 +17,5 @@ int odr_fb_present(struct odr_fb *fb, const uint32_t *canvas);
 void odr_fb_close(struct odr_fb *fb);
 int odr_display_loop(struct odr_state *state, const char *input_path);
 int odr_list_inputs(void);
+int odr_monitor_inputs(unsigned int seconds);
 #endif

@@ -4,7 +4,7 @@
 #include <stddef.h>
 #include "rescue-info.h"
 
-#define ODR_VERSION "1.0"
+#define ODR_VERSION "1.1"
 
 #define ODR_MAX_SLOTS 64
 #define ODR_WIDTH 1280
@@ -18,8 +18,12 @@ struct odr_slot {
 	char device[32], label[64];
 	bool active;
 };
+struct odr_wifi {
+	char state[16], ssid[33], password[64], address[16], message[160];
+};
 struct odr_state {
 	struct rescue_info info;
+	struct odr_wifi wifi;
 	struct odr_slot slots[ODR_MAX_SLOTS];
 	size_t count, selected;
 	unsigned int web_port;

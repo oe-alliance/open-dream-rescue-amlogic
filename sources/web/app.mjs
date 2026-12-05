@@ -1,4 +1,4 @@
-import {orderedSlots, requireSlot, flashPlan, storageLabel, storageCheckText, legacyTarget} from './model.mjs';
+import {orderedSlots, requireSlot, flashPlan, storageLabel, storageCheckText, legacyTarget, recoveryWifi} from './model.mjs';
 import {demoDevice, demoCatalog, demoImage} from './demo.mjs';
 import {progressView, terminalText} from './progress.mjs';
 
@@ -30,6 +30,12 @@ function notify(message) {
 }
 function intro(kicker, title, copy) {
   return `<div class="intro"><span class="eyebrow">${kicker}</span><h1>${title}</h1><p class="muted">${copy}</p></div>`;
+}
+function wifiCard() {
+  const wifi = recoveryWifi(device.wifi);
+  if (!wifi) return '';
+  const labels = {starting:'Starting...', ready:'Ready', unavailable:'Unavailable', failed:'Could not start'};
+  return `<section class="card panel recovery-wifi"><h2>Recovery Wi-Fi</h2><div class="row"><strong>Status</strong><span>${labels[wifi.state]}</span></div>${wifi.ready ? `<p>Connect your phone or computer to this network, then open the address below.</p><div class="row"><strong>SSID</strong><span class="wifi-value">${escape(wifi.ssid)}</span></div><div class="row"><strong>Password</strong><span class="wifi-value">${escape(wifi.password)}</span></div><div class="row"><strong>Web address</strong><span><a href="http://${escape(wifi.address)}/">http://${escape(wifi.address)}/</a></span></div><p class="hint">This Wi-Fi gives local access to ODR. It does not provide Internet access. For online image downloads, connect the receiver to your router with Ethernet.</p><p class="small muted">If your phone reports no Internet connection, choose to stay connected. The Wi-Fi password may change after restarting ODR.</p>` : `<p class="muted">${escape(wifi.message || 'Recovery Wi-Fi is not ready.')}</p>`}<button class="secondary" data-action="refresh">Refresh network status</button></section>`;
 }
 function slotCards(operation) {
   return `<div class="slots">${orderedSlots(device.slots).map(slot => `<div class="slot${selectedSlot === slot.id ? ' selected' : ''}"><span class="slot-number">${slot.number}</span><div class="slot-copy"><strong>${escape(slot.name)}</strong><small>${escape(slot.size)}${slot.active ? ' · Currently running' : ''}</small></div><button class="secondary" data-action="${operation}" data-id="${escape(slot.id)}"${disabled(operation === 'boot' ? !capable('boot') || !slot.bootable : !capable('flash') || slot.readOnly)}>${operation === 'boot' ? 'Start' : selectedSlot === slot.id ? 'Selected' : 'Select'}</button></div>`).join('') || '<p class="muted">No unambiguous image slots detected.</p>'}</div>`;
@@ -188,6 +194,7 @@ function render() {
   const route = location.hash.slice(1) || 'home';
   document.querySelectorAll('nav a').forEach(link => link.setAttribute('aria-current',link.hash === (route==='home'||route==='install'?'#home':'#maintenance')?'page':'false'));
   ({home,install,maintenance,firmware,network:networkPage,backup:backupPage,sd:sdPage,'system-sd':systemSD,gpt:gptPage,job:jobPage}[route] || home)();
+  if (['home','maintenance','network'].includes(route)) main.insertAdjacentHTML('beforeend',wifiCard());
   if(!demo && !device.readOnly && (route==='maintenance' || (route==='home' && device.bootProfile==='sd-recovery') || (route==='install' && image && currentStep>=2)))main.insertAdjacentHTML('beforeend','<div class="card panel"><h2>System SD card</h2><p>Install a normal image on removable storage, independently of the internal image slots.</p><a class="button secondary" href="#system-sd">Use a System SD</a></div>');
   if(!demo && !device.readOnly && (route==='home' || route==='maintenance'))main.insertAdjacentHTML('beforeend','<div class="card panel"><h2>Restart receiver</h2><p>Restart using the current boot selection. An inserted bootable SD card may take priority.</p><button class="secondary" data-action="normal-restart">Restart receiver</button></div>');
   if(!demo && !device.readOnly && route==='maintenance' && device.layout==='gpt')main.insertAdjacentHTML('beforeend','<div class="card panel"><h2>Repair boot menu</h2><p>Rebuild a missing or damaged bootconfig.txt from the internal image slots. Preview the entries before saving.</p><button class="secondary" data-action="menu-preview">Preview boot menu</button></div>');

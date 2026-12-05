@@ -4,6 +4,7 @@
 #include <dirent.h>
 #include <ifaddrs.h>
 #include <net/if.h>
+#include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -20,6 +21,57 @@ static bool line(const char *root, const char *name, char *text, size_t size)
 	fclose(file);
 	text[strcspn(text, "\r\n")] = 0;
 	return ok;
+}
+
+static bool wifi_line(FILE *file, char *text, size_t size)
+{
+	size_t length = 0;
+	int value;
+	while ((value = fgetc(file)) != EOF && value != '\n') {
+		if (value < 32 || value > 126 || length + 1 >= size) return false;
+		text[length++] = (char)value;
+	}
+	text[length] = 0;
+	return value == '\n';
+}
+
+static void wifi_read(struct odr_wifi *wifi, const char *root)
+{
+	char path[4096];
+	strcpy(wifi->state, "unavailable");
+	strcpy(wifi->message, "Recovery Wi-Fi is not available.");
+	int n = snprintf(path, sizeof(path), "%s/run/odr/wifi-status", root);
+	if (n < 0 || (size_t)n >= sizeof(path)) return;
+	FILE *file = fopen(path, "r");
+	if (!file) return;
+	struct odr_wifi fresh = {0};
+	bool valid = wifi_line(file, fresh.state, sizeof(fresh.state)) &&
+		wifi_line(file, fresh.ssid, sizeof(fresh.ssid)) &&
+		wifi_line(file, fresh.password, sizeof(fresh.password)) &&
+		wifi_line(file, fresh.address, sizeof(fresh.address)) &&
+		wifi_line(file, fresh.message, sizeof(fresh.message)) && fgetc(file) == EOF && !ferror(file);
+	fclose(file);
+	bool ready = !strcmp(fresh.state, "ready");
+	valid = valid && (ready || !strcmp(fresh.state, "starting") ||
+		!strcmp(fresh.state, "unavailable") || !strcmp(fresh.state, "failed"));
+	if (ready) {
+		struct in_addr address;
+		valid = valid && fresh.ssid[0] && strlen(fresh.password) >= 8 &&
+			inet_pton(AF_INET, fresh.address, &address) == 1;
+		if (valid) {
+			uint32_t ipv4 = ntohl(address.s_addr);
+			valid = (ipv4 >> 24) > 0 && (ipv4 >> 24) != 127 && (ipv4 >> 24) < 224;
+		}
+	}
+	if (!valid) {
+		strcpy(wifi->state, "failed");
+		strcpy(wifi->message, "Recovery Wi-Fi status could not be read.");
+		return;
+	}
+	/* Stale credentials must never imply that an unavailable AP is usable. */
+	if (!ready) fresh.ssid[0] = fresh.password[0] = fresh.address[0] = 0;
+	if (!fresh.message[0]) snprintf(fresh.message, sizeof(fresh.message), "%s", ready ? "Recovery Wi-Fi is ready." : "Recovery Wi-Fi is not ready.");
+	*wifi = fresh;
 }
 
 static void network(struct odr_state *s)
@@ -100,6 +152,7 @@ void odr_inventory(struct odr_state *s, const char *root)
 	DIR *dir;
 	memset(s, 0, sizeof(*s));
 	rescue_info_read(&s->info, root);
+	wifi_read(&s->wifi, root);
 	line(root, "/etc/odr-access", s->access, sizeof(s->access));
 	if (!line(root, "/run/odr/link-mode", s->link_mode, sizeof(s->link_mode))) strcpy(s->link_mode, "auto");
 	line(root, "/run/odr/link-fallback", s->link_fallback, sizeof(s->link_fallback));

@@ -75,6 +75,39 @@ int main(void)
 
 	char root[] = "/tmp/odr-fixture-XXXXXX";
 	CHECK(mkdtemp(root));
+	odr_inventory(&s, root);
+	CHECK(!strcmp(s.wifi.state, "unavailable") && !s.wifi.ssid[0] && !s.wifi.password[0] && !s.wifi.address[0]);
+	put(root, "/run/odr/wifi-status", "ready\nODR-Two-123ABC\nrescue-test-1234\n192.168.4.1\nRecovery Wi-Fi is ready.\n");
+	odr_inventory(&s, root);
+	CHECK(!strcmp(s.wifi.state, "ready") && !strcmp(s.wifi.ssid, "ODR-Two-123ABC") &&
+		!strcmp(s.wifi.password, "rescue-test-1234") && !strcmp(s.wifi.address, "192.168.4.1"));
+	const char *wifi_states[] = {"starting", "failed", "unavailable"};
+	for (size_t i = 0; i < sizeof(wifi_states) / sizeof(wifi_states[0]); i++) {
+		char status[256];
+		snprintf(status, sizeof(status), "%s\nStale-SSID\nstale-password\n192.168.4.1\nState has changed.\n", wifi_states[i]);
+		put(root, "/run/odr/wifi-status", status);
+		odr_inventory(&s, root);
+		CHECK(!strcmp(s.wifi.state, wifi_states[i]) && !s.wifi.ssid[0] && !s.wifi.password[0] && !s.wifi.address[0]);
+	}
+	const char *wifi_bad[] = {
+		"ready\nODR-Two\npassword123\n192.168.4.1\n",
+		"ready\nODR-Two\npassword123\n192.168.4.1\nReady.\nextra\n",
+		"ready\nODR-Two\nshort\n192.168.4.1\nReady.\n",
+		"ready\nODR-Two\npassword123\n999.168.4.1\nReady.\n",
+		"ready\nODR-Two\npassword123\n127.0.0.1\nReady.\n",
+		"ready\nODR-Two\npassword123\n0.0.0.1\nReady.\n",
+		"ready\n\npassword123\n192.168.4.1\nReady.\n",
+		"ready\nODR-Two-123456789012345678901234567890\npassword123\n192.168.4.1\nReady.\n",
+		"ready\nODR-Two\npassword123\n192.168.4.1\nReady.\t\n",
+		"unknown\n\n\n\nReady.\n"
+	};
+	for (size_t i = 0; i < sizeof(wifi_bad) / sizeof(wifi_bad[0]); i++) {
+		put(root, "/run/odr/wifi-status", wifi_bad[i]);
+		odr_inventory(&s, root);
+		CHECK(!strcmp(s.wifi.state, "failed") && !s.wifi.ssid[0] && !s.wifi.password[0] && !s.wifi.address[0]);
+	}
+	put(root, "/run/odr/wifi-status", "unavailable\n\n\n\nNo WLAN interface.\n");
+	puts("PASS Recovery Wi-Fi: ready credentials, absent/transitional/failed state, malformed and stale data rejected");
 	put(root, "/proc/stb/info/model", "one\n");
 	put(root, "/proc/self/mountinfo", "30 20 179:10 / / rw - ext4 /dev/root rw\n");
 	put(root, "/sys/class/block/mmcblk0/device/type", "MMC\n");
@@ -151,6 +184,11 @@ int main(void)
 	odr_demo(&s);
 	s.web_port = 8874;
 	for (int page = 0; page < ODR_PAGES; page++) { s.page = page; CHECK(!odr_render(&s, buffer + 1)); CHECK(buffer[0] == 0x12345678 && buffer[count + 1] == 0x87654321); }
+	strcpy(s.wifi.state, "ready"); strcpy(s.wifi.address, "192.168.4.1");
+	memset(s.wifi.ssid, 'S', sizeof(s.wifi.ssid) - 1); s.wifi.ssid[sizeof(s.wifi.ssid) - 1] = 0;
+	memset(s.wifi.password, 'p', sizeof(s.wifi.password) - 1); s.wifi.password[sizeof(s.wifi.password) - 1] = 0;
+	for (int page = 0; page < ODR_PAGES; page++) { s.page = page; CHECK(!odr_render(&s, buffer + 1)); CHECK(buffer[0] == 0x12345678 && buffer[count + 1] == 0x87654321); }
+	strcpy(s.wifi.state, "failed"); CHECK(!odr_render(&s, buffer + 1));
 	strcpy(s.slots[0].label, "Umlaute: ÄÖÜ äöü ß | broken \xf0\x80");
 	s.page = ODR_HOME; CHECK(!odr_render(&s, buffer + 1));
 	odr_key(&s, ODR_OK); CHECK(!odr_render(&s, buffer + 1));

@@ -86,6 +86,8 @@ input[type=file],select{font-size:16px}
 
 .download-button{display:inline-block;background:var(--accent);color:var(--on-accent);font:inherit;font-weight:700;padding:14px 20px;border-radius:10px;text-decoration:none;text-align:center}.download-button:focus-visible{outline:3px solid var(--ink);outline-offset:3px}
 
+.recovery-wifi{margin-top:26px}.wifi-value{font-family:ui-monospace,monospace;white-space:break-spaces;overflow-wrap:anywhere;user-select:all}
+
 /* Fixed header colours keep the selector legible against the bar in both themes. */
 .appearance{position:relative;display:inline-flex;align-items:center;color:#d8e9e4}
 .appearance svg{position:absolute;left:10px;pointer-events:none}

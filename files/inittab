@@ -3,6 +3,7 @@ ttyS0::askfirst:/bin/sh
 ::respawn:/sbin/syslogd -n -O /run/messages
 ::respawn:/usr/sbin/odr-timesync
 ::respawn:/usr/sbin/odr-network --watch
+::respawn:/usr/sbin/odr-wifi
 ::respawn:/usr/sbin/telnetd -F -p 23 -l /bin/login
 ::respawn:/usr/bin/tcpsvd -E -c 8 0.0.0.0 21 /usr/sbin/ftpd -w -t 300 -T 3600 /
 ::respawn:/usr/sbin/lighttpd -D -f /etc/lighttpd/lighttpd.conf

@@ -167,6 +167,74 @@ int odr_list_inputs(void)
 	return count ? 0 : 1;
 }
 
+int odr_monitor_inputs(unsigned int seconds)
+{
+	struct pollfd inputs[64];
+	nfds_t count = 0;
+	unsigned int active = 0;
+	int result = 1;
+	if (!seconds || seconds > 300) return 64;
+	setvbuf(stdout, NULL, _IOLBF, 0);
+	/* Include inputs the UI rejects, so missing capabilities are visible too.
+	 * No EVIOCGRAB: this must not take keys away from the running UI or E2. */
+	for (int i = 0; i < 64; i++) {
+		char path[64], name[128];
+		unsigned char keys[(KEY_MAX + 8) / 8] = {0};
+		snprintf(path, sizeof(path), "/dev/input/event%d", i);
+		int fd = open(path, O_RDONLY | O_NONBLOCK | O_CLOEXEC);
+		if (fd < 0) continue;
+		if (ioctl(fd, EVIOCGNAME(sizeof(name)), name) < 0) snprintf(name, sizeof(name), "Unknown input");
+		name[sizeof(name) - 1] = 0;
+		bool usable = ioctl(fd, EVIOCGBIT(EV_KEY, sizeof(keys)), keys) >= 0 &&
+			(keys[KEY_UP / 8] & (1U << (KEY_UP % 8))) && (keys[KEY_DOWN / 8] & (1U << (KEY_DOWN % 8)));
+		printf("source=%zu path=%s ui=%s name=%s\n", (size_t)count, path, usable ? "yes" : "no", name);
+		inputs[count++] = (struct pollfd){.fd = fd, .events = POLLIN};
+	}
+	active = (unsigned int)count;
+	if (!count) { fputs("No readable input devices found.\n", stderr); return 1; }
+	struct sigaction action = {.sa_handler = stop}, old_int, old_term;
+	sigemptyset(&action.sa_mask);
+	if (sigaction(SIGINT, &action, &old_int)) goto done;
+	if (sigaction(SIGTERM, &action, &old_term)) { sigaction(SIGINT, &old_int, NULL); goto done; }
+	interrupted = 0;
+	struct timespec start, now;
+	if (clock_gettime(CLOCK_MONOTONIC, &start)) goto signals;
+	printf("Monitoring all input devices for %u seconds; no display takeover or key grab.\n", seconds);
+	unsigned int events = 0;
+	result = 0;
+	while (!interrupted && active) {
+		if (clock_gettime(CLOCK_MONOTONIC, &now)) { result = 1; break; }
+		int64_t elapsed = (int64_t)(now.tv_sec - start.tv_sec) * 1000 + (now.tv_nsec - start.tv_nsec) / 1000000;
+		int64_t remaining = (int64_t)seconds * 1000 - elapsed;
+		if (remaining <= 0) break;
+		int ready = poll(inputs, count, remaining > 1000 ? 1000 : (int)remaining);
+		if (ready < 0) { if (errno == EINTR) continue; perror("Input monitor poll"); result = 1; break; }
+		for (nfds_t i = 0; i < count; i++) {
+			if (inputs[i].fd < 0 || !inputs[i].revents) continue;
+			struct input_event event;
+			ssize_t size;
+			while ((size = read(inputs[i].fd, &event, sizeof(event))) == (ssize_t)sizeof(event)) {
+				if (event.type != EV_KEY && event.type != EV_MSC && !(event.type == EV_SYN && event.code == SYN_DROPPED)) continue;
+				printf("source=%zu time=%lld.%06ld type=%u code=%u value=%d ui_key=%d\n", (size_t)i,
+					(long long)event.time.tv_sec, (long)event.time.tv_usec, event.type, event.code, event.value,
+					event.type == EV_KEY ? translate(event.code) : -1);
+				events++;
+			}
+			if ((inputs[i].revents & (POLLERR | POLLHUP | POLLNVAL)) || size == 0 ||
+			    (size < 0 && errno != EAGAIN && errno != EWOULDBLOCK && errno != EINTR) || size > 0) {
+				printf("source=%zu disconnected or unreadable\n", (size_t)i);
+				close(inputs[i].fd); inputs[i].fd = -1; active--; result = 1;
+			}
+		}
+	}
+	printf("Input monitor finished: %u key/scan/drop events.\n", events);
+signals:
+	sigaction(SIGTERM, &old_term, NULL); sigaction(SIGINT, &old_int, NULL);
+done:
+	for (nfds_t i = 0; i < count; i++) if (inputs[i].fd >= 0) close(inputs[i].fd);
+	return result;
+}
+
 int odr_display_loop(struct odr_state *s, const char *input_path)
 {
 	struct pollfd inputs[64];

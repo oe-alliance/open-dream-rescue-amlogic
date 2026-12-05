@@ -207,7 +207,7 @@ static void overview(void)
 	header("200 OK"); fputs("{\"model\":", stdout);
 	char model_id[32]; snprintf(model_id, sizeof(model_id), "dream%s", known ? model : "unknown"); json(model_id);
 	fputs(",\"modelLabel\":", stdout); json(known ? (!strcmp(model, "one") ? "Dreambox One" : "Dreambox Two") : "Unknown device");
-	printf(",\"mode\":\"rescue\",\"readOnly\":%s,\"version\":\"1.0\",\"layout\":", ready && known ? "false" : "true");
+	printf(",\"mode\":\"rescue\",\"readOnly\":%s,\"version\":\"" ODR_VERSION "\",\"layout\":", ready && known ? "false" : "true");
 	enum rescue_layout display_layout=state.sd_recovery?state.sd_layout:state.info.layout;
 	json(display_layout == RESCUE_LAYOUT_GPT ? "gpt" : display_layout == RESCUE_LAYOUT_LEGACY ? "legacy" : "unknown");
 	if(state.sd_recovery){fputs(",\"emmcStatus\":",stdout);json(state.emmc_status);}
@@ -234,6 +234,11 @@ static void overview(void)
 	fputs("},\"ethernet\":{\"mode\":",stdout);json(state.link_mode);
 	printf(",\"speed\":%u,\"duplex\":",state.link_speed);json(state.link_duplex);
 	fputs(",\"fallback\":",stdout);json(state.link_fallback);
+	fputs("},\"wifi\":{\"state\":",stdout);json(state.wifi.state);
+	fputs(",\"ssid\":",stdout);json(state.wifi.ssid);
+	fputs(",\"password\":",stdout);json(state.wifi.password);
+	fputs(",\"address\":",stdout);json(state.wifi.address);
+	fputs(",\"message\":",stdout);json(state.wifi.message);
 	printf("},\"migration\":{\"maxSlots\":%u,\"firmwareBlocker\":",migration?5U:0U);json(fw_blocker?fw_blocker:"");
 	fputs("},\"sd\":{\"present\":false},\"hardware\":{\"network\":",stdout); networks();
 	fputs(",\"storage\":", stdout); storage();

@@ -165,7 +165,8 @@ static void ethernet(u32 *pixels, const struct odr_state *s)
 		center(pixels, &font_far, y, names[i], i == s->network_selected ? LINK : MUTED);
 	}
 	center(pixels, &font_tiny, 445, !strcmp(s->link_fallback, "100") ? "Automatic fallback to 100 Mbit/s is active." : "Automatic: try 100 Mbit/s after 60 seconds without DHCP.", BODY);
-	center(pixels, &font_tiny, 480, "Settings apply until the next rescue restart.", MUTED);
+	snprintf(value, sizeof(value), "Recovery Wi-Fi: %s", s->wifi.message[0] ? s->wifi.message : "not available");
+	center(pixels, &font_tiny, 480, value, !strcmp(s->wifi.state, "ready") ? GREEN : MUTED);
 }
 
 int odr_render(const struct odr_state *s, u32 *pixels)
@@ -184,13 +185,29 @@ int odr_render(const struct odr_state *s, u32 *pixels)
 	} else slot_menu(pixels, s);
 	/* No countdown or automatic choice: bottom stays dedicated to web access. */
 	rect(pixels, 80, 524, 1120, 1, LINE);
-	center(pixels, &font_head, 548, "OPEN THE WEB INTERFACE IN YOUR BROWSER", BODY);
 	char web_url[160];
 	if (s->url[0] && s->web_port && s->web_port != 80)
 		snprintf(web_url, sizeof(web_url), "%.*s:%u/", (int)strlen(s->url) - 1, s->url, s->web_port);
 	else snprintf(web_url, sizeof(web_url), "%s", s->url);
-	center(pixels, &font_list, 585, web_url[0] ? web_url : "Waiting for a network address ...", LINK);
-	center(pixels, &font_tiny, 629, s->url[0] ? "Upload or download an image and prepare recovery" : "No address? Press INFO, then OK for Ethernet settings.", MUTED);
+	if (!strcmp(s->wifi.state, "ready")) {
+		char value[256], wifi_url[64];
+		snprintf(value, sizeof(value), "RECOVERY WI-FI  |  %s", s->wifi.ssid);
+		center(pixels, &font_head, 538, value, BODY);
+		snprintf(value, sizeof(value), "Password: %s", s->wifi.password);
+		center(pixels, &font_far, 574, value, TEXT);
+		if (s->web_port && s->web_port != 80) snprintf(wifi_url, sizeof(wifi_url), "http://%s:%u/", s->wifi.address, s->web_port);
+		else snprintf(wifi_url, sizeof(wifi_url), "http://%s/", s->wifi.address);
+		if (web_url[0] && strcmp(web_url, wifi_url)) snprintf(value, sizeof(value), "Wi-Fi: %s  |  LAN: %s", wifi_url, web_url);
+		else snprintf(value, sizeof(value), "Open %s in your browser", wifi_url);
+		center(pixels, &font_tiny, 609, value, LINK);
+		center(pixels, &font_tiny, 642, "Local recovery access. This Wi-Fi does not provide Internet access.", MUTED);
+	} else {
+		center(pixels, &font_head, 548, "OPEN THE WEB INTERFACE IN YOUR BROWSER", BODY);
+		center(pixels, &font_list, 585, web_url[0] ? web_url : "Waiting for a network address ...", LINK);
+		center(pixels, &font_tiny, 629, s->url[0] ? "Upload or download an image and prepare recovery" : "No address? Press INFO, then OK for Ethernet settings.", MUTED);
+		if (!strcmp(s->wifi.state, "starting") || !strcmp(s->wifi.state, "failed"))
+			center(pixels, &font_tiny, 652, s->wifi.message, MUTED);
+	}
 	rect(pixels, 0, 677, ODR_WIDTH, 43, SURFACE);
 	center(pixels, &font_tiny, 691, s->page == ODR_NETWORK ? "UP / DOWN: link speed   |   OK: apply   |   BACK: diagnostics" : s->page == ODR_DIAGNOSTICS ? "OK: Ethernet settings   |   INFO / BACK: return" : s->sd_recovery ? "INFO: diagnostics and Ethernet settings" : s->rescue ? "ARROWS / DIGITS: select slot   |   OK: confirm boot   |   INFO: diagnostics" : "ARROWS / DIGITS: select slot   |   OK: details   |   INFO: diagnostics", BODY);
 	if (s->modal) {

@@ -1,4 +1,4 @@
-ODR 1.0: preserved vendor components
+ODR 1.1: preserved vendor components
 
 Kernel, model-specific DTBs and Dream modules are taken byte-for-byte from
 the user's supplied Loader124 image, SHA256:
@@ -8,6 +8,10 @@ They are a matched baseline, not newly compiled kernel/driver source.
 Kernel modules include proprietary Dream stb-core, boxsec, ble, dreambox_rc2
 and lcd; fp-dev advertises GPL metadata but its matching source is not in
 this workspace. Original identities are listed in vendor/manifest.sha256.
+The matched Broadcom dhd.ko, fw_bcm4356a2_ag.bin and nvram_ap6356.txt are
+also preserved from that Loader124 rootfs for the internal WLAN hardware.
+They are loaded only into the running rescue; the radio firmware is not
+written to the receiver flash. hostapd and libnl are built from source.
 The kernel's corresponding source/licensing and redistribution permissions
 must be tracked when preparing a public release; the input is user-supplied.
 

@@ -7,6 +7,23 @@ export function orderedSlots(slots) {
   });
 }
 
+export function recoveryWifi(wifi) {
+  if (!wifi) return null;
+  const states = ['starting', 'ready', 'unavailable', 'failed'];
+  const state = states.includes(wifi.state) ? wifi.state : 'failed';
+  const result = {state, ready:false, ssid:'', password:'', address:'', message:typeof wifi.message === 'string' ? wifi.message : ''};
+  if (state !== 'ready') return result;
+  const octets = typeof wifi.address === 'string' && /^\d{1,3}(?:\.\d{1,3}){3}$/.test(wifi.address) ? wifi.address.split('.').map(Number) : [];
+  if (typeof wifi.ssid !== 'string' || !/^[\x20-\x7e]{1,32}$/.test(wifi.ssid) ||
+      typeof wifi.password !== 'string' || !/^[\x20-\x7e]{8,63}$/.test(wifi.password) ||
+      octets.length !== 4 || octets.some(value => value > 255) || octets[0] === 0 || octets[0] === 127 || octets[0] >= 224) {
+    result.state = 'failed';
+    result.message = 'Recovery Wi-Fi status could not be read.';
+    return result;
+  }
+  return {...result, ready:true, ssid:wifi.ssid, password:wifi.password, address:wifi.address};
+}
+
 export function requireSlot(device, id, operation) {
   const slot = orderedSlots(device.slots).find(item => item.id === id);
   if (!slot) throw new Error('The selected slot is no longer available. Please select it again.');

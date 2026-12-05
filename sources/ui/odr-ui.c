@@ -9,6 +9,16 @@
 int main(int argc, char **argv)
 {
 	if (argc == 2 && !strcmp(argv[1], "--list-inputs")) return odr_list_inputs();
+	if (argc >= 2 && !strcmp(argv[1], "--monitor-inputs")) {
+		unsigned long seconds = 60;
+		if (argc > 3) goto invalid;
+		if (argc == 3) {
+			if (!*argv[2] || strlen(argv[2]) > 3 || strspn(argv[2], "0123456789") != strlen(argv[2])) goto invalid;
+			seconds = strtoul(argv[2], NULL, 10);
+			if (!seconds || seconds > 300) goto invalid;
+		}
+		return odr_monitor_inputs((unsigned int)seconds);
+	}
 	const char *output = NULL, *root = "", *keys = "", *input = NULL, *interface = NULL;
 	bool demo = false, display = false, rescue = false;
 	unsigned int web_port = 80;
@@ -22,6 +32,7 @@ int main(int argc, char **argv)
 			     "  recovery-ui-odr --test-display [--demo] [--input /dev/input/eventN]\n"
 			     "  recovery-ui-odr --rescue  (standalone ODR, explicit confirmed slot start)\n"
 			     "  recovery-ui-odr --list-inputs  (read-only, no display takeover)\n"
+			     "  recovery-ui-odr --monitor-inputs [SECONDS]  (read-only, default 60, max 300)\n"
 			     "  --web-port PORT overrides the displayed HTTP port (default 80).\n"
 			     "  --interface NAME selects the network interface for the web address.\n"
 			     "--preview renders the actual native UI without accessing display/input devices.\n"
