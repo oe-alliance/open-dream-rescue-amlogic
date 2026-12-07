@@ -1,7 +1,8 @@
 # Open Dream Rescue changelog
 
 ## Unreleased
-- Keep the Wi-Fi scan on the TV wizard. If the initial scan fails, ODR falls back to the hotspot instead of leaving the box unreachable.
+- Keep the Wi-Fi scan on the TV wizard and keep the wizard visible if the first scan is slow or empty.
+- Give the first scan more time, retry-friendly status text and log the failure reason.
 - The hotspot web form no longer duplicates the TV scan list; it remains a manual fallback.
 
 ## 1.2 — 2026-12-08

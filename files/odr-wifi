@@ -83,7 +83,7 @@ prepare_radio() {
   [ -d /sys/module/dhd ] || insmod /lib/modules/4.9/extra/dhd.ko || return 1
   attempt=0
   while [ ! -e /sys/class/net/wlan0 ]; do
-    attempt=$((attempt + 1)); [ "$attempt" -lt 15 ] || return 1; sleep 1
+    attempt=$((attempt + 1)); [ "$attempt" -lt 30 ] || return 1; sleep 1
   done
   for node in /sys/class/rfkill/rfkill*; do
     [ -r "$node/type" ] && [ "$(cat "$node/type")" = wlan ] && [ -w "$node/soft" ] && echo 0 > "$node/soft"
@@ -139,7 +139,7 @@ scan_networks() {
     sleep 1
   done
   attempt=0 results=
-  while [ "$attempt" -lt 12 ]; do
+  while [ "$attempt" -lt 24 ]; do
     sleep 1
     results=$(/usr/sbin/wpa_cli -p "$directory/ctrl" -i wlan0 scan_results 2>/dev/null)
     printf '%s\n' "$results" | awk -F '\t' '
@@ -147,7 +147,7 @@ scan_networks() {
       END { exit found ? 0 : 1 }' && break
     attempt=$((attempt + 1))
   done
-  if [ "$attempt" -ge 12 ]; then rm -f /run/odr/wifi-scan; return 1; fi
+  if [ "$attempt" -ge 24 ]; then echo 'scan: no scan_results after 24 seconds' >> /run/odr-wifi.log; rm -f /run/odr/wifi-scan; return 1; fi
   printf '%s\n' "$results" | wifi_scan_filter > /run/odr/wifi-scan.next || {
     rm -f /run/odr/wifi-scan /run/odr/wifi-scan.next
     return 1
@@ -185,11 +185,11 @@ start_setup() {
   wpa_pid=$(cat "$directory/wpa_supplicant.pid" 2>/dev/null)
   [ -n "$wpa_pid" ] || { [ -n "$setup_quiet" ] || status failed 'Wi-Fi scanning could not start.'; return 1; }
   attempt=0
-  while [ "$attempt" -lt 10 ]; do
+  while [ "$attempt" -lt 15 ]; do
     /usr/sbin/wpa_cli -p "$directory/ctrl" -i wlan0 ping >/dev/null 2>&1 && break
     attempt=$((attempt + 1)); sleep 1
   done
-  [ "$attempt" -lt 10 ] || { [ -n "$setup_quiet" ] || status failed 'Wi-Fi scanning could not start.'; return 1; }
+  [ "$attempt" -lt 15 ] || { echo 'setup: wpa_cli did not answer after 15 seconds' >> /run/odr-wifi.log; [ -n "$setup_quiet" ] || status failed 'Wi-Fi scanning could not start.'; return 1; }
   if ! scan_networks; then
     [ -n "$setup_quiet" ] || status failed 'No Wi-Fi networks found. Scan again or use the ODR hotspot.'
     return 1
@@ -341,13 +341,10 @@ if wifi_load_saved; then
     fallback_ap
   fi
 else
-  # No saved network: show the TV wizard with the scan list. The explicit
-  # "Use ODR hotspot" row still opens the hotspot for the web interface.
-  if ! start_setup; then
-    cleanup
-    ssid= password=
-    start_ap || status failed 'Recovery Wi-Fi could not start. Ethernet remains available.'
-  fi
+  # No saved network: keep the TV wizard with the scan list. The explicit
+  # "Use ODR hotspot" row opens the hotspot; never replace the wizard with a
+  # silent hotspot just because the first scan was slow.
+  start_setup || :
 fi
 
 while :; do
