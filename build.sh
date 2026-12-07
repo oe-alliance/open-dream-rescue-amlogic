@@ -103,6 +103,7 @@ make CC="$cc" PKG_CONFIG=true STATIC=1 recovery-ui-odr tests/test-odr > "$out/ui
 "$qemu" ./tests/test-odr > "$out/ui-arm64-tests.log" 2>&1
 mkdir -p "$root/usr/bin"
 "$strip" --strip-all -o "$root/usr/bin/recovery-ui-odr" recovery-ui-odr
+cp "$ODR_SOURCE/sources/ui/fonts/LICENSE" "$root/usr/share/licenses/Roboto-Apache-2.0.txt"
 "$qemu" "$root/usr/bin/recovery-ui-odr" --version > "$out/ui-version.txt"
 "$qemu" "$root/usr/bin/recovery-ui-odr" --preview "$out/odr-1.1-demo.ppm" --demo > "$out/ui-render.log"
 

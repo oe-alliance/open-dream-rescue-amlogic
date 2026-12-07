@@ -63,8 +63,13 @@ function home() {
   }
   main.innerHTML = `${intro('Rescue console','Your Dreambox. Your next boot.','Start an installed image or install a new one. The receiver stays in rescue until you choose a slot.')}
     <div class="device-strip"><div><strong>${escape(device.modelLabel)}</strong><span>${escape(device.version)}</span></div><div><strong>${device.layout === 'gpt' ? 'GPT' : device.layout === 'legacy' ? 'Legacy' : 'Unknown layout'}</strong><span>${device.slots.length} detected slots</span></div><div><span>${escape(device.address)}</span></div></div>
-    <div class="grid"><article class="card task featured"><span class="icon" aria-hidden="true">↗</span><h2>Start a slot</h2><p>Boot an image already installed on your box.</p><button data-action="show-slots">Choose image</button></article><article class="card task"><span class="icon" aria-hidden="true">↑</span><h2>Upload an image</h2><p>Transfer an image file from your computer to the box.</p><button class="secondary" data-action="upload"${disabled(!capable('upload'))}>Choose file</button></article><article class="card task"><span class="icon" aria-hidden="true">↓</span><h2>Download an image</h2><p>Download and install an image from the online catalogue.</p><button class="secondary" data-action="download"${disabled(!capable('ota'))}>Browse images</button></article></div>
-    <section id="installed"><div class="section-head"><h2>Installed images</h2><span class="tag neutral">${orderedSlots(device.slots).length} Slots</span></div>${slotCards('boot')}</section>${hardware()}`;
+    <div class="workspace">
+      <div class="workspace-main">
+        <div class="grid"><article class="card task featured"><span class="icon" aria-hidden="true">↗</span><h2>Start a slot</h2><p>Boot an image already installed on your box.</p><button data-action="show-slots">Choose image</button></article><article class="card task"><span class="icon" aria-hidden="true">↑</span><h2>Upload an image</h2><p>Transfer an image file from your computer to the box.</p><button class="secondary" data-action="upload"${disabled(!capable('upload'))}>Choose file</button></article><article class="card task"><span class="icon" aria-hidden="true">↓</span><h2>Download an image</h2><p>Download and install an image from the online catalogue.</p><button class="secondary" data-action="download"${disabled(!capable('ota'))}>Browse images</button></article></div>
+        <section id="installed"><div class="section-head"><h2>Installed images</h2><span class="tag neutral">${orderedSlots(device.slots).length} Slots</span></div>${slotCards('boot')}</section>
+      </div>
+      <aside class="workspace-rail"><div id="rail-status"></div>${hardware()}</aside>
+    </div>`;
 }
 function steps() {
   return `<ol class="steps" aria-label="Installation steps">${['Load image',legacyTarget(device)?'Internal image':'Choose destination','Review & install'].map((label,index)=>`<li${currentStep===index+1?' class="active" aria-current="step"':''}><b>0${index+1}</b>${label}</li>`).join('')}</ol>`;
@@ -205,9 +210,17 @@ function render() {
   const route = location.hash.slice(1) || 'home';
   document.querySelectorAll('nav a').forEach(link => link.setAttribute('aria-current',link.hash === (route==='home'||route==='install'?'#home':'#maintenance')?'page':'false'));
   ({home,install,maintenance,firmware,network:networkPage,backup:backupPage,sd:sdPage,'system-sd':systemSD,gpt:gptPage,job:jobPage}[route] || home)();
-  if (['home','maintenance','network'].includes(route)) main.insertAdjacentHTML('beforeend',wifiCard());
-  if(!demo && !device.readOnly && (route==='maintenance' || (route==='home' && device.bootProfile==='sd-recovery') || (route==='install' && image && currentStep>=2)))main.insertAdjacentHTML('beforeend','<div class="card panel"><h2>System SD card</h2><p>Install a normal image on removable storage, independently of the internal image slots.</p><a class="button secondary" href="#system-sd">Use a System SD</a></div>');
-  if(!demo && !device.readOnly && (route==='home' || route==='maintenance'))main.insertAdjacentHTML('beforeend','<div class="card panel"><h2>Restart receiver</h2><p>Restart using the current boot selection. An inserted bootable SD card may take priority.</p><button class="secondary" data-action="normal-restart">Restart receiver</button></div>');
+  const rail = route === 'home' ? main.querySelector('.workspace-rail') : null;
+  if (['home','maintenance','network'].includes(route)) {
+    if (route === 'home') {
+      const status = main.querySelector('#rail-status');
+      if (status) status.innerHTML = wifiCard();
+      else main.insertAdjacentHTML('beforeend', wifiCard());
+    } else main.insertAdjacentHTML('beforeend', wifiCard());
+  }
+  const attach = html => (rail || main).insertAdjacentHTML('beforeend', html);
+  if(!demo && !device.readOnly && (route==='maintenance' || (route==='home' && device.bootProfile==='sd-recovery') || (route==='install' && image && currentStep>=2)))attach('<div class="card panel"><h2>System SD card</h2><p>Install a normal image on removable storage, independently of the internal image slots.</p><a class="button secondary" href="#system-sd">Use a System SD</a></div>');
+  if(!demo && !device.readOnly && (route==='home' || route==='maintenance'))attach('<div class="card panel"><h2>Restart receiver</h2><p>Restart using the current boot selection. An inserted bootable SD card may take priority.</p><button class="secondary" data-action="normal-restart">Restart receiver</button></div>');
   if(!demo && !device.readOnly && route==='maintenance' && device.layout==='gpt')main.insertAdjacentHTML('beforeend','<div class="card panel"><h2>Repair boot menu</h2><p>Rebuild a missing or damaged bootconfig.txt from the internal image slots. Preview the entries before saving.</p><button class="secondary" data-action="menu-preview">Preview boot menu</button></div>');
   if (job && route !== 'job') main.insertAdjacentHTML('afterbegin', '<div class="hint row"><span>A recovery operation has a status to review.</span><a href="#job">View operation</a></div>');
 }

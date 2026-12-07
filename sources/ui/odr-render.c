@@ -1,7 +1,7 @@
 /* Linux adaptation of dreambox-bootmenu gfx.h/styles.h, OE-Alliance 2026.
  * SPDX-License-Identifier: GPL-3.0-only
- * Uses its 4-bit Roboto glyphs and centered scrolling selection. No logo,
- * raw hardware addresses, countdown, default boot or persistent writes. */
+ * Uses 8-bit alpha Roboto glyphs and a console layout. No logo, raw
+ * hardware addresses, countdown, default boot or persistent writes. */
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -11,10 +11,8 @@ typedef uint16_t u16;
 typedef int16_t s16;
 typedef uint32_t u32;
 struct glyph { u8 w, h; s16 xoff, yoff; u8 adv; u32 off; };
-struct font { const struct glyph *g; const u8 *bits; const u16 *codes; int ascent, height, count; };
-#include "fonts/bootmenu-fonts.h"
-#include "fonts/bootmenu-fonts-bold.h"
-#include "fonts/bootmenu-fonts-small.h"
+struct font { const struct glyph *g; const u8 *bits; const u16 *codes; int ascent, height, count, bpp; };
+#include "fonts/odr-fonts.h"
 #define GROUND 0x050505
 #define SURFACE 0x0b0b0a
 #define DIALOG 0x141310
@@ -82,11 +80,12 @@ static void text(u32 *pixels, const struct font *f, int x, int y, const char *t,
 	while (*t) {
 		const struct glyph *g = glyph_of(f, utf8_next(&t));
 		const u8 *bits = f->bits + g->off;
-		int stride = (g->w + 1) / 2;
+		int stride = f->bpp == 8 ? g->w : (g->w + 1) / 2;
 		if (pen + g->xoff + g->w > right) break;
 		for (int row = 0; row < g->h; row++) for (int col = 0; col < g->w; col++) {
-			u32 v = bits[row * stride + col / 2];
-			u32 alpha = (col & 1 ? v & 15 : v >> 4) * 17;
+			u32 alpha;
+			if (f->bpp == 8) alpha = bits[row * stride + col];
+			else { u32 v = bits[row * stride + col / 2]; alpha = (col & 1 ? v & 15 : v >> 4) * 17; }
 			pixel(pixels, pen + g->xoff + col, y + g->yoff + row, color, alpha);
 		}
 		pen += g->adv;
@@ -113,10 +112,11 @@ static void tracked(u32 *pixels, const struct font *f, int x, int y, const char 
 	while (*t) {
 		const struct glyph *g = glyph_of(f, utf8_next(&t));
 		const u8 *bits = f->bits + g->off;
-		int stride = (g->w + 1) / 2;
+		int stride = f->bpp == 8 ? g->w : (g->w + 1) / 2;
 		for (int row = 0; row < g->h; row++) for (int col = 0; col < g->w; col++) {
-			u32 v = bits[row * stride + col / 2];
-			u32 alpha = (col & 1 ? v & 15 : v >> 4) * 17;
+			u32 alpha;
+			if (f->bpp == 8) alpha = bits[row * stride + col];
+			else { u32 v = bits[row * stride + col / 2]; alpha = (col & 1 ? v & 15 : v >> 4) * 17; }
 			pixel(pixels, pen + g->xoff + col, y + g->yoff + row, color, alpha);
 		}
 		pen += g->adv + spacing;

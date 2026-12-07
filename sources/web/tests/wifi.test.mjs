@@ -56,7 +56,7 @@ test('Home Wi-Fi credentials are checked before they reach the API', () => {
 test('Overview, maintenance and network show Wi-Fi; failed refresh removes credentials', async () => {
   const nodes = new Map();
   const node = name => {
-    if (!nodes.has(name)) nodes.set(name, {innerHTML:'', events:{}, addEventListener(event, callback) { this.events[event] = callback; }, insertAdjacentHTML(_, html) { this.innerHTML += html; }});
+    if (!nodes.has(name)) nodes.set(name, {innerHTML:'', events:{}, addEventListener(event, callback) { this.events[event] = callback; }, insertAdjacentHTML(_, html) { this.innerHTML += html; }, querySelector() { return null; }});
     return nodes.get(name);
   };
   const original = Object.fromEntries(['window', 'document', 'location', 'fetch'].map(key => [key, globalThis[key]]));
