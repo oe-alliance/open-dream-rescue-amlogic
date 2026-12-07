@@ -1,0 +1,6 @@
+#!/bin/sh
+# Root telnet is only offered while the ODR hotspot is the active mode.
+# In client mode the receiver shares a home network, so this shell stays off.
+export PATH=/sbin:/bin:/usr/sbin:/usr/bin
+while [ "$(cat /run/odr/wifi-mode 2>/dev/null)" != ap ]; do sleep 3; done
+exec /usr/sbin/telnetd -F -p 23 -l /bin/login

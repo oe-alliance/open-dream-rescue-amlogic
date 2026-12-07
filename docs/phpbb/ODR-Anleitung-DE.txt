@@ -25,6 +25,9 @@ Für das interne Rescue nimm eine bootfähige SD aus der ausgeschalteten Box. Ha
 
 [i]Bild 01 hier einfügen – Startseite mit Start, Upload und Download (01-overview.png).[/i]
 
+[b]Alternative ohne Kabel: Heim-WLAN[/b]
+ODR startet einen eigenen Hotspot. Netzname, Passwort und Adresse stehen am TV. Verbinde Handy oder PC mit diesem Hotspot und öffne die angezeigte Adresse. Unter [b]Recovery Wi-Fi[/b] auf der Übersicht oder der Netzwerkseite kannst du stattdessen Netzname und Passwort deines Heim-WLANs eintragen. ODR verlässt dann den Hotspot und meldet sich am Router an; der Browser-Tab bricht ab, die neue Adresse erscheint am TV. Schlägt die Verbindung fehl, ist der Hotspot wieder da. Die Zugangsdaten liegen auf der Datenpartition der Box und werden beim nächsten Start erneut verwendet; [b]Forget network[/b] löscht sie. Das Webinterface hat keine Anmeldung – im Heim-WLAN kann es deshalb jedes Gerät in deinem Netz öffnen. Telnet und FTP gibt es nur im Hotspot-Betrieb.
+
 [list]
 [*][b]Vorhandenes Image starten[/b] – Unter [b]Start a slot → Choose image[/b] wählst du den gewünschten Slot und bestätigst den Start. Das geht auch am TV mit der Fernbedienung.
 [*][b]Image vom PC oder Handy[/b] – Unter [b]Upload an image → Choose file[/b] wählst du das Archiv für dein Modell. Ein übliches Team-ZIP mit Unterordner und gepacktem Root-Dateisystem kannst du direkt hochladen. Auch passende ältere DreamOS-Archive, etwa .tar.xz oder .tar.bz2, sind möglich. Lass den Browser-Tab während des Uploads offen.

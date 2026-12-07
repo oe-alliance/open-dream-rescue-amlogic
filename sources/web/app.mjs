@@ -1,4 +1,4 @@
-import {orderedSlots, requireSlot, flashPlan, storageLabel, storageCheckText, legacyTarget, recoveryWifi} from './model.mjs';
+import {orderedSlots, requireSlot, flashPlan, storageLabel, storageCheckText, legacyTarget, recoveryWifi, wifiCredentials} from './model.mjs';
 import {demoDevice, demoCatalog, demoImage} from './demo.mjs';
 import {progressView, terminalText} from './progress.mjs';
 
@@ -35,7 +35,15 @@ function wifiCard() {
   const wifi = recoveryWifi(device.wifi);
   if (!wifi) return '';
   const labels = {starting:'Starting...', ready:'Ready', unavailable:'Unavailable', failed:'Could not start'};
-  return `<section class="card panel recovery-wifi"><h2>Recovery Wi-Fi</h2><div class="row"><strong>Status</strong><span>${labels[wifi.state]}</span></div>${wifi.ready ? `<p>Connect your phone or computer to this network, then open the address below.</p><div class="row"><strong>SSID</strong><span class="wifi-value">${escape(wifi.ssid)}</span></div><div class="row"><strong>Password</strong><span class="wifi-value">${escape(wifi.password)}</span></div><div class="row"><strong>Web address</strong><span><a href="http://${escape(wifi.address)}/">http://${escape(wifi.address)}/</a></span></div><p class="hint">This Wi-Fi gives local access to ODR. It does not provide Internet access. For online image downloads, connect the receiver to your router with Ethernet.</p><p class="small muted">If your phone reports no Internet connection, choose to stay connected. The Wi-Fi password may change after restarting ODR.</p>` : `<p class="muted">${escape(wifi.message || 'Recovery Wi-Fi is not ready.')}</p>`}<button class="secondary" data-action="refresh">Refresh network status</button></section>`;
+  const refresh = '<button type="button" class="secondary" data-action="refresh">Refresh network status</button>';
+  if (wifi.ready && wifi.mode === 'sta') {
+    return `<section class="card panel recovery-wifi"><h2>Home Wi-Fi</h2><div class="row"><strong>Status</strong><span>Connected</span></div><div class="row"><strong>Network</strong><span class="wifi-value">${escape(wifi.ssid)}</span></div><div class="row"><strong>Web address</strong><span><a href="http://${escape(wifi.address)}/">http://${escape(wifi.address)}/</a></span></div><p class="hint">This rescue interface is reachable by every device on your home network. Telnet and FTP are disabled in this mode.</p><div class="actions"><button class="secondary" data-action="wifi-ap">Use ODR hotspot</button><button class="secondary" data-action="wifi-forget">Forget network</button></div><p class="small muted">Returning to the hotspot closes this page. Reconnect to the ODR Wi-Fi shown on your TV.</p></section>`;
+  }
+  if (wifi.ready) {
+    return `<section class="card panel recovery-wifi"><h2>Recovery Wi-Fi</h2><div class="row"><strong>Status</strong><span>Ready</span></div><p>Connect your phone or computer to this network, then open the address below.</p><div class="row"><strong>SSID</strong><span class="wifi-value">${escape(wifi.ssid)}</span></div><div class="row"><strong>Password</strong><span class="wifi-value">${escape(wifi.password)}</span></div><div class="row"><strong>Web address</strong><span><a href="http://${escape(wifi.address)}/">http://${escape(wifi.address)}/</a></span></div><p class="hint">This hotspot gives local access to ODR and has no Internet connection. Connect the receiver to your home Wi-Fi below for online image downloads.</p><p class="small muted">If your phone reports no Internet connection, choose to stay connected. The hotspot password may change after restarting ODR.</p>${refresh}</section>
+      <section class="card panel recovery-wifi"><h2>Home Wi-Fi</h2><p>Leave the hotspot and join your router instead. The receiver then has Internet access for image downloads.</p><form id="wifi-form"><label class="form-row">Network name<input name="ssid" maxlength="32" autocomplete="off" required></label><label class="form-row">Password<input name="psk" type="password" maxlength="63" minlength="8" autocomplete="off" required></label><p class="warning">The hotspot stops while ODR connects, so this page disconnects. Find the new address on your TV. Telnet and FTP are disabled on the home network.</p><div class="actions"><button${disabled(demo || device.readOnly)}>Connect to home Wi-Fi</button>${refresh}</div></form></section>`;
+  }
+  return `<section class="card panel recovery-wifi"><h2>Recovery Wi-Fi</h2><div class="row"><strong>Status</strong><span>${labels[wifi.state] || 'Unavailable'}</span></div><p class="muted">${escape(wifi.message || 'Recovery Wi-Fi is not ready.')}</p><div class="actions"><button class="secondary" data-action="wifi-ap"${disabled(demo || device.readOnly)}>Start ODR hotspot</button>${refresh}</div></section>`;
 }
 function slotCards(operation) {
   return `<div class="slots">${orderedSlots(device.slots).map(slot => `<div class="slot${selectedSlot === slot.id ? ' selected' : ''}"><span class="slot-number">${slot.number}</span><div class="slot-copy"><strong>${escape(slot.name)}</strong><small>${escape(slot.size)}${slot.active ? ' · Currently running' : ''}</small></div><button class="secondary" data-action="${operation}" data-id="${escape(slot.id)}"${disabled(operation === 'boot' ? !capable('boot') || !slot.bootable : !capable('flash') || slot.readOnly)}>${operation === 'boot' ? 'Start' : selectedSlot === slot.id ? 'Selected' : 'Select'}</button></div>`).join('') || '<p class="muted">No unambiguous image slots detected.</p>'}</div>`;
@@ -267,6 +275,12 @@ main.addEventListener('click',async event=>{
         if(await confirm('Install Open Dream Rescue?',`Replace internal rescue on ${device.modelLabel} with the checked online build. Keep the power on until verification finishes. Your image slots and Recovery SD will stay unchanged.`,'Install ODR'))await startJob({action:'rescue-update',target:pendingFirmware.id,cid:internal[0].cid,confirmed:'yes'});
       } else if(await confirm('Install firmware?',`${pendingFirmware.type==='bootloader'?'Bootloader':'Front processor'} ${pendingFirmware.version} for ${device.modelLabel}. Keep the power connected and have a recovery SD card ready.`,'Install firmware'))await startJob({action:'firmware-update',target:pendingFirmware.id,cid:internal[0].cid,confirmed:'yes'});
     }
+    else if(action==='wifi-ap' || action==='wifi-forget'){
+      if(demo || device.readOnly)throw Error('Wi-Fi settings require the rescue system.');
+      const forget=action==='wifi-forget';
+      if(await confirm(forget?'Forget the home network?':'Use the ODR hotspot?',forget?'Remove the saved Wi-Fi network and restart the ODR hotspot? This page disconnects.':'Leave your home network and restart the ODR hotspot? This page disconnects. Reconnect to the ODR Wi-Fi shown on the TV.',forget?'Forget network':'Use hotspot'))
+        await startJob({action:'wifi',target:forget?'forget':'ap',confirmed:'yes'});
+    }
     else if(action==='refresh'){if (!demo) await loadDevice(); render();}
     else if(action==='boot'){
       const slot=requireSlot(device,button.dataset.id,'boot');
@@ -333,6 +347,11 @@ main.addEventListener('submit',async event=>{
       if(!entry)throw new Error('Please choose a compatible image.');
       if(demo)readyImage(demoImage(`${entry.name} · ${entry.version}`,device.model,entry.profile));
       else await startJob({action:'download',target:entry.id,confirmed:'yes'});
+    }else if(form.id==='wifi-form') {
+      if(demo || device.readOnly)throw Error('Wi-Fi settings require the rescue system.');
+      const value=wifiCredentials(data.get('ssid')||'',data.get('psk')||'');
+      if(await confirm('Connect to home Wi-Fi?',`ODR will leave the hotspot and join "${value.ssid}". This page disconnects; the new address appears on the TV. Telnet and FTP will be off.`,'Connect'))
+        await startJob({action:'wifi',target:'connect',ssid:value.ssid,psk:value.password,confirmed:'yes'});
     }else if(form.id==='network-form') {
       if(demo || device.readOnly)throw Error('Ethernet settings require the rescue system.');
       await startJob({action:'network',target:data.get('link-mode'),confirmed:'yes'});
@@ -484,6 +503,11 @@ function jobPage() {
   const firmwareUpdated=job.state==='complete' && job.action==='firmware-update';
   const backupCreated=job.state==='complete' && job.action==='backup';
   const networkApplied=job.state==='complete' && job.action==='network';
+  const wifiApplied=job.state==='complete' && job.action==='wifi';
+  const wifiSuccess=wifiApplied?'<p>The Wi-Fi change has been applied. If the receiver joined your home network, this page is no longer reachable; use the address shown on the TV.</p><div class="actions completion-actions"><button class="secondary" data-action="home">Back to overview</button></div>':'';
+  // Joining a home network ends this connection; the browser cannot learn the
+  // new address by itself, so point at the TV instead of offering a retry here.
+  const wifiMoved=job.state==='disconnected' && job.action==='wifi' && job.target==='connect'?'<p>ODR is switching to your home network, so this address is no longer valid. Open the address shown on the TV from a device in that network. Telnet and FTP are off in this mode. If the connection failed, the hotspot returns and this page works again.</p>':'';
   const networkSuccess=networkApplied?'<p>Your Ethernet settings have been applied for this rescue session.</p><div class="actions completion-actions"><button data-action="network">View network settings</button><button class="secondary" data-action="home">Back to overview</button></div>':'';
   const slot=installed ? device.slots.find(slot=>slot.id===job.target || slot.targetId===job.target) : null;
   const success=installed ? `<p>${legacyTarget(device)?'Your new internal image is ready.':slot?`Your new image is ready in slot ${slot.number}.`:'Your image is ready.'} Start it now, or return to the overview to install another image.</p><div class="actions completion-actions">${slot?`<button data-action="boot" data-id="${escape(slot.id)}"${disabled(!capable('boot') || !slot.bootable)}>Start new image</button>`:''}<button class="secondary" data-action="home">Back to overview</button></div>`:'';
@@ -493,7 +517,7 @@ function jobPage() {
   const detailsOpen=job.state==='failed' || main.querySelector('.job-details')?.open;
   const progress=progressView(job),active=['uploading','running'].includes(job.state);
   const meter=active?`<div class="job-progress"><div class="progress-heading"><strong>${escape(progress.label)}</strong><span id="progress-percent">${progress.percent===null?'':`${progress.percent.toFixed(1)}%`}</span></div><progress id="job-progress" max="100"${progress.percent===null?'':` value="${progress.percent}"`} aria-label="${escape(progress.label)}"></progress><div id="transfer-details" class="progress-heading small muted"><span>${escape(progress.amount)}</span><span>${escape(progress.speed)}</span></div></div>`:'';
-  main.innerHTML = `${back()}<div class="card panel"><h1 id="job-title">${installed?'Image installed successfully':sdCreated?'SD card created successfully':firmwareDownloaded?'Firmware downloaded successfully':firmwareUpdated?'Firmware update completed':backupCreated?'Backup created successfully':networkApplied?'Ethernet settings applied':titles[job.state] || 'Operation status'}</h1>${installed?success:sdCreated?sdSuccess:firmwareSuccess || backupSuccess || networkSuccess || (job.state === 'disconnected' ? '<p>The result could not be confirmed. Reconnect to check the operation.</p><a href="./#job">Reconnect</a>' : `<p class="small muted">${job.state === 'uploading' ? 'Keep this browser tab open until the transfer finishes.' : 'You can leave this page and return to view the operation.'}</p>`)}${meter}<details class="job-details"${detailsOpen?' open':''}><summary>Details</summary><pre id="job-log">${escape(terminalText(job.log))}</pre></details>${job.state === 'complete' && ['prepare','download'].includes(job.action) ? '<button data-action="load-ready">Choose destination slot</button>' : ''}</div>`;
+  main.innerHTML = `${back()}<div class="card panel"><h1 id="job-title">${installed?'Image installed successfully':sdCreated?'SD card created successfully':firmwareDownloaded?'Firmware downloaded successfully':firmwareUpdated?'Firmware update completed':backupCreated?'Backup created successfully':networkApplied?'Ethernet settings applied':wifiApplied?'Wi-Fi settings applied':titles[job.state] || 'Operation status'}</h1>${installed?success:sdCreated?sdSuccess:firmwareSuccess || backupSuccess || networkSuccess || wifiSuccess || wifiMoved || (job.state === 'disconnected' ? '<p>The result could not be confirmed. Reconnect to check the operation.</p><a href="./#job">Reconnect</a>' : `<p class="small muted">${job.state === 'uploading' ? 'Keep this browser tab open until the transfer finishes.' : 'You can leave this page and return to view the operation.'}</p>`)}${meter}<details class="job-details"${detailsOpen?' open':''}><summary>Details</summary><pre id="job-log">${escape(terminalText(job.log))}</pre></details>${job.state === 'complete' && ['prepare','download'].includes(job.action) ? '<button data-action="load-ready">Choose destination slot</button>' : ''}</div>`;
 }
 async function jobStatus() {
   const reply = await fetch('./cgi-bin/api.cgi?action=status', {cache:'no-store',signal:AbortSignal.timeout(10000)});
@@ -512,9 +536,11 @@ async function pollJob() {
       let next;
       try {next=await jobStatus();}
       catch(error) {
-        if(job.action!=='network')throw error;
-        // Renegotiation can interrupt HTTP. Allow a bounded reconnect period.
-        for(let attempt=0;attempt<12 && !next;attempt++) {
+        if(job.action!=='network' && job.action!=='wifi')throw error;
+        // Renegotiation or a Wi-Fi mode switch can interrupt HTTP. Joining a
+        // home network never returns to this address, so stop waiting early.
+        const waitAttempts = job.action==='wifi' ? (job.target==='connect'?3:12) : 12;
+        for(let attempt=0;attempt<waitAttempts && !next;attempt++) {
           await new Promise(resolve=>setTimeout(resolve,2000));
           try {next=await jobStatus();} catch(retryError) { /* Keep waiting for the link. */ }
         }

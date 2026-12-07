@@ -19,7 +19,7 @@ struct odr_slot {
 	bool active;
 };
 struct odr_wifi {
-	char state[16], ssid[33], password[64], address[16], message[160];
+	char state[16], ssid[33], password[64], address[16], message[160], mode[8];
 };
 struct odr_state {
 	struct rescue_info info;

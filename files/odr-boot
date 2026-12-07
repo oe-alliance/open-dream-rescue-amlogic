@@ -62,9 +62,18 @@ if [ "$ambiguous" = 0 ] && [ -n "$emmc" ]; then
     if [ -f /mnt/odr-data/bootconfig.txt ]; then
       head -c 65537 /mnt/odr-data/bootconfig.txt > /data/bootconfig.txt
     fi
+    # The Wi-Fi service reads this RAM copy; writing the small file back is a
+    # separate, explicit action of the user.
+    if [ -f /mnt/odr-data/odr-wifi.conf ]; then
+      head -c 4097 /mnt/odr-data/odr-wifi.conf > /run/odr/wifi-saved
+    fi
     umount /mnt/odr-data || echo 'Data unmount failed; no write actions enabled' >> /run/odr-boot.log
   fi
 fi
+fi
+# Keep the remote shells closed until the default hotspot is confirmed.
+if [ -s /run/odr/wifi-saved ]; then printf 'sta\n' > /run/odr/wifi-mode
+else printf 'ap\n' > /run/odr/wifi-mode
 fi
 ip link set lo up
 if ip link set eth0 up; then

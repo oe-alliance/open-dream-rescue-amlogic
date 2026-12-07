@@ -1,0 +1,5 @@
+#!/bin/sh
+# Writable FTP is only offered while the ODR hotspot is the active mode.
+export PATH=/sbin:/bin:/usr/sbin:/usr/bin
+while [ "$(cat /run/odr/wifi-mode 2>/dev/null)" != ap ]; do sleep 3; done
+exec /usr/bin/tcpsvd -E -c 8 0.0.0.0 21 /usr/sbin/ftpd -w -t 300 -T 3600 /

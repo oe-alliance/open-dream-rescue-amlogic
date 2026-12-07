@@ -189,7 +189,18 @@ int odr_render(const struct odr_state *s, u32 *pixels)
 	if (s->url[0] && s->web_port && s->web_port != 80)
 		snprintf(web_url, sizeof(web_url), "%.*s:%u/", (int)strlen(s->url) - 1, s->url, s->web_port);
 	else snprintf(web_url, sizeof(web_url), "%s", s->url);
-	if (!strcmp(s->wifi.state, "ready")) {
+	if (!strcmp(s->wifi.state, "ready") && !strcmp(s->wifi.mode, "sta")) {
+		char value[256], wifi_url[64];
+		snprintf(value, sizeof(value), "HOME WI-FI  |  %s", s->wifi.ssid);
+		center(pixels, &font_head, 538, value, BODY);
+		center(pixels, &font_far, 574, "Connected to your home network", TEXT);
+		if (s->web_port && s->web_port != 80) snprintf(wifi_url, sizeof(wifi_url), "http://%s:%u/", s->wifi.address, s->web_port);
+		else snprintf(wifi_url, sizeof(wifi_url), "http://%s/", s->wifi.address);
+		if (web_url[0] && strcmp(web_url, wifi_url)) snprintf(value, sizeof(value), "Wi-Fi: %s  |  LAN: %s", wifi_url, web_url);
+		else snprintf(value, sizeof(value), "Open %s in your browser", wifi_url);
+		center(pixels, &font_tiny, 609, value, LINK);
+		center(pixels, &font_tiny, 642, "Reachable by every device on your home network.", MUTED);
+	} else if (!strcmp(s->wifi.state, "ready")) {
 		char value[256], wifi_url[64];
 		snprintf(value, sizeof(value), "RECOVERY WI-FI  |  %s", s->wifi.ssid);
 		center(pixels, &font_head, 538, value, BODY);

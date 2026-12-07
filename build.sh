@@ -167,8 +167,11 @@ cp "$ODR_SOURCE/files/odr-start-ui" "$root/usr/sbin/odr-start-ui"
 cp "$ODR_SOURCE/files/odr-read-identity" "$root/usr/sbin/odr-read-identity"
 cp "$ODR_SOURCE/files/odr-timesync" "$root/usr/sbin/odr-timesync"
 cp "$ODR_SOURCE/files/odr-wifi" "$root/usr/sbin/odr-wifi"
-chmod 755 "$root/usr/sbin/odr-wifi"
+cp "$ODR_SOURCE/files/odr-telnetd" "$root/usr/sbin/odr-telnetd"
+cp "$ODR_SOURCE/files/odr-ftpd" "$root/usr/sbin/odr-ftpd"
+chmod 755 "$root/usr/sbin/odr-wifi" "$root/usr/sbin/odr-telnetd" "$root/usr/sbin/odr-ftpd"
 cp "$ODR_SOURCE/files/udhcpc.script" "$root/etc/udhcpc.script"
+cp "$ODR_SOURCE/files/udhcpc-wlan.script" "$root/etc/udhcpc-wlan.script"
 cp "$ODR_SOURCE/files/zcip.script" "$root/etc/zcip.script"
 cp "$ODR_SOURCE/files/lighttpd.conf" "$root/etc/lighttpd/lighttpd.conf"
 cp "$ODR_SOURCE/files/odr-ota-base" "$root/etc/odr-ota-base"
@@ -212,12 +215,12 @@ printf 'root:x:0:\n' > "$root/etc/group"
 printf '/bin/sh\n/bin/ash\n' > "$root/etc/shells"
 cp "$ODR_SOURCE/files/motd" "$root/etc/motd"
 printf 'ODR - Open Dream Rescue 1.0\n\n' > "$root/etc/issue"
-printf 'Telnet :23 | FTP :21 | root | initially no password\n' > "$root/etc/odr-access"
+printf 'Telnet :23 | FTP :21 | root | initially no password | hotspot mode only\n' > "$root/etc/odr-access"
 printf '127.0.0.1 localhost odr\n' > "$root/etc/hosts"
 printf 'rootfs / rootfs defaults 0 0\n' > "$root/etc/fstab"
 printf 'export PATH=/sbin:/bin:/usr/sbin:/usr/bin\nexport HOME=/root\nexport TERM=linux\n' > "$root/etc/profile"
 : > "$root/etc/resolv.conf"
-chmod 755 "$root/usr/sbin/odr-read-identity" "$root/init" "$root/etc/init.d/odr-boot" "$root/usr/sbin/odr-start-ui" "$root/usr/sbin/odr-timesync" "$root/etc/udhcpc.script" "$root/etc/zcip.script" "$root/usr/share/odr-web/cgi-bin/"*.cgi
+chmod 755 "$root/usr/sbin/odr-read-identity" "$root/init" "$root/etc/init.d/odr-boot" "$root/usr/sbin/odr-start-ui" "$root/usr/sbin/odr-timesync" "$root/etc/udhcpc.script" "$root/etc/udhcpc-wlan.script" "$root/etc/zcip.script" "$root/usr/share/odr-web/cgi-bin/"*.cgi
 chmod 1777 "$root/tmp"
 cp -a "$ODR_SOURCE/vendor/lib/." "$root/lib/"
 cp -a "$ODR_SOURCE/vendor/etc/." "$root/etc/"
@@ -232,8 +235,11 @@ for script in "$root/usr/sbin/odr-boot-profile" "$root/usr/sbin/odr-cache-recove
   "$qemu" "$root/bin/busybox" ash -n "$script"
 done
 "$qemu" "$root/bin/busybox" ash -n "$root/usr/sbin/odr-wifi"
+for script in "$root/usr/sbin/odr-telnetd" "$root/usr/sbin/odr-ftpd" "$root/etc/udhcpc-wlan.script"; do
+  "$qemu" "$root/bin/busybox" ash -n "$script"
+done
 "$qemu" "$root/bin/busybox" ash -n "$root/usr/share/odr/wifi-lib.sh"
-for executable in hostapd hostapd_cli; do
+for executable in hostapd hostapd_cli wpa_supplicant wpa_cli; do
   "$readelf" -h -l -d "$root/usr/sbin/$executable" > "$out/$executable.elf.txt"
   if grep -Eq 'INTERP|NEEDED' "$out/$executable.elf.txt"; then echo "Non-static: $executable" >&2; exit 1; fi
 done

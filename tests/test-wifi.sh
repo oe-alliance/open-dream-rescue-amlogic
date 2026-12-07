@@ -24,4 +24,35 @@ grep -qx 'wpa_passphrase=abcdef012345' "$work/hostapd.conf"
 grep -qx 'interface wlan0' "$work/udhcpd.conf"
 grep -qx 'start 192.168.4.20' "$work/udhcpd.conf"
 ! grep -Eq '^(bridge=|opt (router|dns) )' "$work/hostapd.conf" "$work/udhcpd.conf"
-echo 'PASS: AP avoids overlapping LAN routes, WPA2 configuration and WLAN-only DHCP without a default route'
+wifi_valid_ssid 'Home Net' || { echo 'FAIL: valid ssid rejected' >&2; exit 1; }
+wifi_valid_ssid "$(awk 'BEGIN{for(i=0;i<32;i++)printf "s"}')" || { echo 'FAIL: 32-character ssid rejected' >&2; exit 1; }
+wifi_valid_psk 'password123' || { echo 'FAIL: valid password rejected' >&2; exit 1; }
+wifi_valid_psk "$(awk 'BEGIN{for(i=0;i<63;i++)printf "p"}')" || { echo 'FAIL: 63-character password rejected' >&2; exit 1; }
+# grep is line based, so the validator must not rely on it to see a newline.
+newline=$(printf 'bad\nname'); tab=$(printf 'bad\tname')
+for bad in '' "$newline" "$tab" 'S123456789012345678901234567890123'; do
+  if wifi_valid_ssid "$bad"; then echo 'FAIL: invalid ssid accepted' >&2; exit 1; fi
+done
+psk_newline=$(printf 'pass\nword'); psk_tab=$(printf 'pass\tword')
+for bad in '' short p123456 'p1234567890123456789012345678901234567890123456789012345678901234' "$psk_newline" "$psk_tab"; do
+  if wifi_valid_psk "$bad"; then echo 'FAIL: invalid password accepted' >&2; exit 1; fi
+done
+wifi_config_sta "$work" 'Home "Net"' 'pass\word123'
+grep -Fq 'ssid="Home \"Net\""' "$work/wpa_supplicant.conf"
+grep -Fq 'psk="pass\\word123"' "$work/wpa_supplicant.conf"
+grep -q 'key_mgmt=WPA-PSK' "$work/wpa_supplicant.conf"
+[ "$(stat -c %a "$work/wpa_supplicant.conf")" = 600 ]
+wifi_config_sta "$work" 'Home $(reboot)' 'literal;value'
+grep -Fq 'ssid="Home $(reboot)"' "$work/wpa_supplicant.conf"
+grep -Fq 'psk="literal;value"' "$work/wpa_supplicant.conf"
+# The saved file is read back line by line; only a complete, valid pair counts.
+printf 'ssid=Home Net\npsk=password123\n' > "$work/saved"
+wifi_read_conf "$work/saved" || { echo 'FAIL: saved network rejected' >&2; exit 1; }
+[ "$saved_ssid" = 'Home Net' ] && [ "$saved_psk" = password123 ] || { echo 'FAIL: saved network misread' >&2; exit 1; }
+for content in 'ssid=\npsk=password123\n' 'ssid=Home\npsk=short\n' 'other\npsk=password123\n' \
+  'ssid=bad\nname\npsk=password123\n' 'ssid=Home\npsk=password123\nextra\n'; do
+  printf "$content" > "$work/saved"
+  if wifi_read_conf "$work/saved"; then echo 'FAIL: invalid saved network accepted' >&2; exit 1; fi
+  [ -z "$saved_ssid" ] && [ -z "$saved_psk" ] || { echo 'FAIL: invalid saved network leaked' >&2; exit 1; }
+done
+echo 'PASS: AP avoids overlapping LAN routes, WPA2 configuration and WLAN-only DHCP without a default route; client credentials are validated, quoted and read back strictly'

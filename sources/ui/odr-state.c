@@ -39,6 +39,7 @@ static void wifi_read(struct odr_wifi *wifi, const char *root)
 {
 	char path[4096];
 	strcpy(wifi->state, "unavailable");
+	strcpy(wifi->mode, "off");
 	strcpy(wifi->message, "Recovery Wi-Fi is not available.");
 	int n = snprintf(path, sizeof(path), "%s/run/odr/wifi-status", root);
 	if (n < 0 || (size_t)n >= sizeof(path)) return;
@@ -49,15 +50,21 @@ static void wifi_read(struct odr_wifi *wifi, const char *root)
 		wifi_line(file, fresh.ssid, sizeof(fresh.ssid)) &&
 		wifi_line(file, fresh.password, sizeof(fresh.password)) &&
 		wifi_line(file, fresh.address, sizeof(fresh.address)) &&
-		wifi_line(file, fresh.message, sizeof(fresh.message)) && fgetc(file) == EOF && !ferror(file);
+		wifi_line(file, fresh.message, sizeof(fresh.message)) &&
+		wifi_line(file, fresh.mode, sizeof(fresh.mode)) && fgetc(file) == EOF && !ferror(file);
 	fclose(file);
 	bool ready = !strcmp(fresh.state, "ready");
 	valid = valid && (ready || !strcmp(fresh.state, "starting") ||
 		!strcmp(fresh.state, "unavailable") || !strcmp(fresh.state, "failed"));
+	valid = valid && (!strcmp(fresh.mode, "ap") || !strcmp(fresh.mode, "sta") || !strcmp(fresh.mode, "off"));
 	if (ready) {
 		struct in_addr address;
-		valid = valid && fresh.ssid[0] && strlen(fresh.password) >= 8 &&
+		valid = valid && fresh.ssid[0] &&
 			inet_pton(AF_INET, fresh.address, &address) == 1;
+		/* The hotspot password is shown to the user; a home network's secret
+		 * is never read back into the UI. */
+		if (!strcmp(fresh.mode, "ap")) valid = valid && strlen(fresh.password) >= 8;
+		if (!strcmp(fresh.mode, "sta")) valid = valid && !fresh.password[0];
 		if (valid) {
 			uint32_t ipv4 = ntohl(address.s_addr);
 			valid = (ipv4 >> 24) > 0 && (ipv4 >> 24) != 127 && (ipv4 >> 24) < 224;

@@ -35,6 +35,7 @@
 #include "rescue-update.h"
 
 static char job_id[33], job_action[32];
+static char wifi_ssid[33], wifi_psk[64];
 static struct odr_image uploaded_image;
 
 static void json(const char *s)
@@ -239,6 +240,7 @@ static void overview(void)
 	fputs(",\"password\":",stdout);json(state.wifi.password);
 	fputs(",\"address\":",stdout);json(state.wifi.address);
 	fputs(",\"message\":",stdout);json(state.wifi.message);
+	fputs(",\"mode\":",stdout);json(state.wifi.mode);
 	printf("},\"migration\":{\"maxSlots\":%u,\"firmwareBlocker\":",migration?5U:0U);json(fw_blocker?fw_blocker:"");
 	fputs("},\"sd\":{\"present\":false},\"hardware\":{\"network\":",stdout); networks();
 	fputs(",\"storage\":", stdout); storage();
@@ -284,6 +286,45 @@ static bool field(const char *body, const char *key, char *out, size_t size)
 			memcpy(out, p + key_length + 1, (size_t)(end - p - key_length - 1)); out[end - p - key_length - 1] = 0; found = true;
 			/* API identifiers are restricted ASCII; encoded paths/commands are never accepted. */
 			if (strspn(out, "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-_") != strlen(out)) return false;
+		}
+		p = *end ? end + 1 : end;
+	}
+	return found;
+}
+
+static int hex_digit(char value)
+{
+	if (value >= '0' && value <= '9') return value - '0';
+	if (value >= 'a' && value <= 'f') return value - 'a' + 10;
+	if (value >= 'A' && value <= 'F') return value - 'A' + 10;
+	return -1;
+}
+
+/* Wi-Fi names and passphrases are ordinary printable text, not identifiers.
+ * They arrive form-encoded and are decoded here; control characters are
+ * rejected so the line-based request file and the shell stay unambiguous. */
+static bool field_text(const char *body, const char *key, char *out, size_t size)
+{
+	bool found = false; size_t key_length = strlen(key);
+	for (const char *p = body; *p; ) {
+		const char *end = strchr(p, '&'); if (!end) end = p + strlen(p);
+		if ((size_t)(end - p) > key_length && !memcmp(p, key, key_length) && p[key_length] == '=') {
+			if (found) return false;
+			size_t length = 0;
+			for (const char *value = p + key_length + 1; value < end; value++) {
+				unsigned char character = (unsigned char)*value;
+				if (character == '+') character = ' ';
+				else if (character == '%') {
+					if (end - value < 3) return false;
+					int high = hex_digit(value[1]), low = hex_digit(value[2]);
+					if (high < 0 || low < 0) return false;
+					character = (unsigned char)(high * 16 + low);
+					value += 2;
+				}
+				if (character < 0x20 || character > 0x7e || length + 1 >= size) return false;
+				out[length++] = (char)character;
+			}
+			out[length] = 0; found = true;
 		}
 		p = *end ? end + 1 : end;
 	}
@@ -575,10 +616,39 @@ static const char *restart_blocker(void)
 	return NULL;
 }
 
+static int wifi_apply(const char *target)
+{
+	unlink("/run/odr/wifi-result");
+	FILE *file = fopen("/run/odr/wifi-request.next", "w");
+	if (!file) { puts("The Wi-Fi service is not running."); return 1; }
+	bool written = fprintf(file, "%s\n%s\n%s\n", target, wifi_ssid, wifi_psk) > 0;
+	if (fclose(file) || !written) { unlink("/run/odr/wifi-request.next"); puts("Cannot send the Wi-Fi request."); return 1; }
+	if (rename("/run/odr/wifi-request.next", "/run/odr/wifi-request")) { puts("Cannot send the Wi-Fi request."); return 1; }
+	/* Association and DHCP may take 45 seconds; a failed attempt restores the
+	 * hotspot, so allow for both before giving up. */
+	for (int attempt = 0; attempt < 90; attempt++) {
+		usleep(1000000);
+		FILE *result = fopen("/run/odr/wifi-result", "r");
+		if (!result) continue;
+		char state[8] = "", message[200] = "";
+		bool ok = fgets(state, sizeof(state), result) != NULL && fgets(message, sizeof(message), result) != NULL;
+		fclose(result);
+		unlink("/run/odr/wifi-result");
+		if (!ok) { puts("The Wi-Fi service returned an invalid answer."); return 1; }
+		state[strcspn(state, "\r\n")] = 0; message[strcspn(message, "\r\n")] = 0;
+		puts(message);
+		return strcmp(state, "ok") ? 1 : 0;
+	}
+	puts("The Wi-Fi service did not answer in time.");
+	return 1;
+}
+
 static void worker(const char *action, const char *target, const char *cid, const char *kind)
 {
 	int result = 1;
-	if (!strcmp(action, "network")) {
+	if (!strcmp(action, "wifi")) {
+		result = wifi_apply(target);
+	} else if (!strcmp(action, "network")) {
 		puts("Applying Ethernet settings. The connection may briefly drop..."); sleep(2);
 		char *args[] = {"/usr/sbin/odr-network", "--set", (char *)target, NULL};
 		result = run(args, false);
@@ -766,7 +836,7 @@ int main(void)
 		}
 		bool menu=!strcmp(action,"menu-preview") || !strcmp(action,"menu-repair");
 		if(menu && (strcmp(target,"mmcblk0") || !field(body,"cid",cid,sizeof(cid)) || strlen(cid)!=32 || strspn(cid,"0123456789abcdef")!=32))return error("400 Bad Request","Select the internal GPT device");
-		if(!menu && !system && strcmp(action,"slot-image") && strcmp(action,"boot") && strcmp(action,"sd") && strcmp(action,"download") && strcmp(action,"flash") && strcmp(action,"firmware-download") && strcmp(action,"firmware-update") && strcmp(action,"rescue-download") && strcmp(action,"rescue-update") && strcmp(action,"backup") && strcmp(action,"network") && strcmp(action,"migrate") && strcmp(action,"legacy-check") && strcmp(action,"restore-legacy"))return error("400 Bad Request","Unknown action");
+		if(!menu && !system && strcmp(action,"slot-image") && strcmp(action,"boot") && strcmp(action,"sd") && strcmp(action,"download") && strcmp(action,"flash") && strcmp(action,"firmware-download") && strcmp(action,"firmware-update") && strcmp(action,"rescue-download") && strcmp(action,"rescue-update") && strcmp(action,"backup") && strcmp(action,"network") && strcmp(action,"wifi") && strcmp(action,"migrate") && strcmp(action,"legacy-check") && strcmp(action,"restore-legacy"))return error("400 Bad Request","Unknown action");
 		if(!strcmp(action,"legacy-check") || !strcmp(action,"restore-legacy")){
 			char checked[64],erase[16];
 			if(strcmp(target,"mmcblk0") || !field(body,"cid",cid,sizeof(cid)) || !odr_service_active(cid))return error("403 Forbidden","Service mode is not active for this Recovery SD and receiver");
@@ -791,6 +861,12 @@ int main(void)
 			if(why)return error("409 Conflict",why);
 		}
 		if(!strcmp(action,"network") && strcmp(target,"auto") && strcmp(target,"100") && strcmp(target,"1000"))return error("400 Bad Request","Select a supported Ethernet mode");
+		if(!strcmp(action,"wifi")){
+			if(strcmp(target,"connect") && strcmp(target,"ap") && strcmp(target,"forget"))return error("400 Bad Request","Select a supported Wi-Fi action");
+			if(!strcmp(target,"connect") && (!field_text(body,"ssid",wifi_ssid,sizeof(wifi_ssid)) ||
+			   !field_text(body,"psk",wifi_psk,sizeof(wifi_psk)) || !wifi_ssid[0] || strlen(wifi_psk)<8))
+				return error("400 Bad Request","Enter the network name (1-32 characters) and password (8-63 characters)");
+		}
 		if(!strcmp(action,"sd") && (!field(body,"cid",cid,sizeof(cid)) || !field(body,"kind",kind,sizeof(kind)) || (strcmp(kind,"recovery") && strcmp(kind,"recovery-online"))))return error("400 Bad Request","Select a recovery card type and card identity");
 		if(!strcmp(action,"flash") && (!field(body,"cid",cid,sizeof(cid)) || !field(body,"image",kind,sizeof(kind))))return error("400 Bad Request","Select a checked image and receiver storage identity");
 		if((!strcmp(action,"firmware-update") || !strcmp(action,"rescue-update")) && (!field(body,"cid",cid,sizeof(cid)) || strlen(cid)!=32 || strspn(cid,"0123456789abcdef")!=32))return error("400 Bad Request","Confirm receiver storage identity");

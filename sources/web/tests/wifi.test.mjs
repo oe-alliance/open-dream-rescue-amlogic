@@ -1,14 +1,25 @@
 import assert from 'node:assert/strict';
 import {test} from 'node:test';
-import {recoveryWifi} from '../model.mjs';
+import {recoveryWifi, wifiCredentials} from '../model.mjs';
 
-const ready = {state:'ready', ssid:'ODR-Two-123ABC', password:'rescue-test-1234', address:'192.168.4.1', message:'Recovery Wi-Fi is ready.'};
+const ap = {state:'ready', mode:'ap', ssid:'ODR-Two-123ABC', password:'rescue-test-1234', address:'192.168.4.1', message:'Recovery Wi-Fi is ready.'};
+const sta = {state:'ready', mode:'sta', ssid:'HomeNet', password:'', address:'192.168.1.42', message:'Connected to HomeNet.'};
 
-test('Recovery Wi-Fi only exposes validated ready credentials', () => {
+test('Wi-Fi status only exposes validated ready credentials per mode', () => {
   assert.equal(recoveryWifi(undefined), null);
-  assert.equal(recoveryWifi(ready).ready, true);
+  const hotspot = recoveryWifi(ap);
+  assert.equal(hotspot.ready, true);
+  assert.equal(hotspot.mode, 'ap');
+  assert.equal(hotspot.password, 'rescue-test-1234');
+  const client = recoveryWifi(sta);
+  assert.equal(client.ready, true);
+  assert.equal(client.mode, 'sta');
+  assert.equal(client.ssid, 'HomeNet');
+  assert.equal(client.password, '');
+  assert.equal(client.address, '192.168.1.42');
+  assert.equal(recoveryWifi({...ap, mode:'weird'}).mode, 'off');
   for (const state of ['starting', 'failed', 'unavailable', 'unknown']) {
-    const wifi = recoveryWifi({...ready, state});
+    const wifi = recoveryWifi({...ap, state});
     assert.equal(wifi.ready, false);
     assert.equal(wifi.ssid, '');
     assert.equal(wifi.password, '');
@@ -17,11 +28,22 @@ test('Recovery Wi-Fi only exposes validated ready credentials', () => {
   for (const change of [{ssid:''}, {ssid:'S'.repeat(33)}, {password:'short'}, {password:'p'.repeat(64)},
     {address:'192.168.4.999'}, {address:'127.0.0.1'}, {address:'0.0.0.0'}, {address:'224.0.0.1'},
     {address:'192.168.4.1/24'}, {ssid:'bad\nname'}, {password:'password\t'}]) {
-    const wifi = recoveryWifi({...ready, ...change});
+    const wifi = recoveryWifi({...ap, ...change});
     assert.equal(wifi.state, 'failed');
     assert.equal(wifi.ready, false);
     assert.equal(wifi.password, '');
     assert.equal(wifi.address, '');
+  }
+  // A client mode status never carries the home password back to the browser.
+  assert.equal(recoveryWifi({...sta, password:'leaked-pass'}).state, 'failed');
+});
+
+test('Home Wi-Fi credentials are checked before they reach the API', () => {
+  assert.deepEqual(wifiCredentials('Home Net', 'password123'), {ssid:'Home Net', password:'password123'});
+  assert.deepEqual(wifiCredentials('a', 'p'.repeat(63)), {ssid:'a', password:'p'.repeat(63)});
+  for (const [ssid, password] of [['', 'password123'], ['S'.repeat(33), 'password123'],
+    ['Home', 'short'], ['Home', 'p'.repeat(64)], ['bad\nname', 'password123'], ['Home', 'pass\tword']]) {
+    assert.throws(() => wifiCredentials(ssid, password));
   }
 });
 
@@ -32,7 +54,7 @@ test('Overview, maintenance and network show Wi-Fi; failed refresh removes crede
     return nodes.get(name);
   };
   const original = Object.fromEntries(['window', 'document', 'location', 'fetch'].map(key => [key, globalThis[key]]));
-  const device = {mode:'rescue', model:'dreamtwo', modelLabel:'Dreambox Two', version:'1.1', layout:'gpt', bootProfile:'internal', slots:[], wifi:{...ready}, hardware:{network:[], storage:[], memory:{totalBytes:0, availableBytes:0}}, firmware:{frontprocessor:'1.14'}};
+  const device = {mode:'rescue', model:'dreamtwo', modelLabel:'Dreambox Two', version:'1.1', layout:'gpt', bootProfile:'internal', slots:[], wifi:{...ap}, hardware:{network:[], storage:[], memory:{totalBytes:0, availableBytes:0}}, firmware:{frontprocessor:'1.14'}};
   let hash = '#home', requests = 0;
   globalThis.window = node('window');
   globalThis.document = {querySelector:node, querySelectorAll:() => []};
@@ -53,18 +75,26 @@ test('Overview, maintenance and network show Wi-Fi; failed refresh removes crede
       assert.match(main.innerHTML, /ODR-Two-123ABC/);
       assert.match(main.innerHTML, /rescue-test-1234/);
       assert.match(main.innerHTML, /href="http:\/\/192\.168\.4\.1\/"/);
-      assert.match(main.innerHTML, /does not provide Internet access/);
+      assert.match(main.innerHTML, /has no Internet connection/);
+      assert.match(main.innerHTML, /id="wifi-form"/);
     }
-    device.wifi = {...ready, state:'failed', message:'Wireless adapter unavailable.'};
+    device.wifi = {...ap, state:'failed', message:'Wireless adapter unavailable.'};
     await main.events.click({target:{closest:() => ({dataset:{action:'refresh'}})}});
     assert.match(main.innerHTML, /Wireless adapter unavailable/);
     assert.doesNotMatch(main.innerHTML, /rescue-test-1234|ODR-Two-123ABC|http:\/\/192\.168\.4\.1/);
-    device.wifi = {...ready, ssid:'ODR <test>', password:'a&"<test>123'};
+    device.wifi = {...ap, ssid:'ODR <test>', password:'a&"<test>123'};
     await main.events.click({target:{closest:() => ({dataset:{action:'refresh'}})}});
     assert.match(main.innerHTML, /ODR &lt;test&gt;/);
     assert.match(main.innerHTML, /a&amp;&quot;&lt;test&gt;123/);
     assert.doesNotMatch(main.innerHTML, /ODR <test>/);
-    assert.equal(requests, 8);
+    device.wifi = {...sta};
+    await main.events.click({target:{closest:() => ({dataset:{action:'refresh'}})}});
+    assert.match(main.innerHTML, /Home Wi-Fi/);
+    assert.match(main.innerHTML, /HomeNet/);
+    assert.match(main.innerHTML, /href="http:\/\/192\.168\.1\.42\/"/);
+    assert.match(main.innerHTML, /data-action="wifi-ap"/);
+    assert.doesNotMatch(main.innerHTML, /rescue-test-1234/);
+    assert.equal(requests, 9);
   } finally {
     for (const [key, value] of Object.entries(original)) {
       if (value === undefined) delete globalThis[key]; else globalThis[key] = value;
