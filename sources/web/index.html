@@ -4,6 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="color-scheme" content="light dark">
+  <meta name="theme-color" content="#050505">
   <title>ODR – Open Dream Rescue</title>
   <script>
     (() => {
@@ -14,6 +15,8 @@
       try { const stored = localStorage.getItem(key); if (stored !== null) choice = valid(stored); } catch {}
       function apply() {
         document.documentElement.dataset.theme = choice === 'system' ? (system.matches ? 'dark' : 'light') : choice;
+        const meta = document.querySelector('meta[name="theme-color"]');
+        if (meta) meta.content = document.documentElement.dataset.theme === 'light' ? '#efe9dc' : '#050505';
       }
       apply();
       if (system.addEventListener) system.addEventListener('change', apply);
@@ -42,7 +45,7 @@
 </head>
 <body>
   <a class="skip" href="#main">Skip to content</a>
-  <header class="topbar"><a class="brand" href="#home"><span class="brand-symbol" aria-hidden="true">o.</span>ODR <span>Open Dream Rescue</span></a><nav aria-label="Main navigation"><a href="#home">Overview</a><a href="#maintenance">Maintenance</a></nav><span class="connection" id="connection">Connecting …</span>
+  <header class="topbar"><a class="brand" href="#home"><span class="brand-symbol" aria-hidden="true">o.</span>ODR <span>Open Dream Rescue</span></a><nav aria-label="Main navigation"><a href="#home">Overview</a><a href="#maintenance">Maintenance</a></nav><span class="connection" id="connection" role="status">Connecting …</span>
     <label class="appearance">
       <svg aria-hidden="true" width="16" height="16" viewBox="0 0 16 16" fill="none"><circle cx="8" cy="8" r="6" stroke="currentColor" stroke-width="1.5"/><path d="M8 2a6 6 0 0 1 0 12z" fill="currentColor"/></svg>
       <select id="appearance" aria-label="Appearance" title="Appearance"><option value="system">System</option><option value="light">Light</option><option value="dark">Dark</option></select>

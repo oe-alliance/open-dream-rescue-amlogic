@@ -81,16 +81,16 @@
 body{margin:0;background:var(--void);color:var(--ink);font-size:15px;line-height:1.55;-webkit-font-smoothing:antialiased;text-rendering:optimizeLegibility}
 button,input,select{font:inherit}
 a{color:var(--signal);text-decoration-thickness:1px;text-underline-offset:3px}
-button,a,input,select{touch-action:manipulation}
+button,a,input,select{touch-action:manipulation;-webkit-tap-highlight-color:transparent}
 img,svg{max-width:100%}
 ::selection{background:var(--signal);color:var(--on-signal)}
 
 /* Type: a field-manual serif, a quiet sans, a telemetry mono. */
-h1,h2{font-family:var(--font-display);font-weight:500;letter-spacing:-.02em;color:var(--ink)}
+h1,h2{font-family:var(--font-display);font-weight:500;letter-spacing:-.02em;color:var(--ink);text-wrap:balance}
 h1{font-size:clamp(42px,6.4vw,76px);line-height:.98;letter-spacing:-.035em;margin:16px 0 20px;max-width:15ch}
 h2{font-size:28px;line-height:1.1;margin:0 0 12px}
 h3{font-size:16px;font-weight:650;margin:0 0 8px}
-p{line-height:1.6;margin:0 0 16px}
+p{line-height:1.6;margin:0 0 16px;text-wrap:pretty}
 .muted,.subline{color:var(--muted);font-size:14px}
 .small{font-size:12px}
 .mono{font-family:var(--font-mono)}
@@ -111,7 +111,7 @@ p{line-height:1.6;margin:0 0 16px}
 .connection:before{content:"";display:block;width:6px;height:6px;border-radius:50%;background:var(--mint);box-shadow:0 0 0 3px color-mix(in srgb,var(--mint) 14%,transparent)}
 .appearance{position:relative;display:inline-flex;align-items:center;color:var(--muted)}
 .appearance svg{position:absolute;left:10px;pointer-events:none;opacity:.8}
-.appearance select{min-height:40px;padding:6px 8px 6px 32px;border:1px solid var(--line);border-radius:0;background:var(--panel);color:var(--ink);font-family:var(--font-mono);font-size:10px;letter-spacing:.05em;cursor:pointer}
+.appearance select{min-height:44px;padding:6px 8px 6px 32px;border:1px solid var(--line);border-radius:0;background:var(--panel);color:var(--ink);font-family:var(--font-mono);font-size:10px;letter-spacing:.05em;cursor:pointer}
 .appearance select:focus-visible{outline:2px solid var(--signal);outline-offset:2px}
 
 main{max-width:1200px;margin:0 auto;padding:54px 24px 76px;min-height:calc(100vh - 180px)}
@@ -176,7 +176,7 @@ button:disabled:hover{background:var(--signal);border-color:var(--signal);color:
 .panel{max-width:900px}
 .form-row{display:flex;flex-direction:column;gap:8px;margin:20px 0;font-size:13px;font-family:var(--font-mono);letter-spacing:.03em;color:var(--muted)}
 select,input[type=number],input[type=text],input[type=password],input[type=file]{max-width:100%;padding:12px;border:1px solid var(--field-border);border-radius:0;background:var(--surface);color:var(--ink);font-family:var(--font-text);font-size:16px}
-select:focus,input:focus{border-color:var(--signal);outline:0;box-shadow:0 0 0 1px var(--signal)}
+select:focus-visible,input:focus-visible{border-color:var(--signal);outline:2px solid var(--signal);outline-offset:1px}
 .row{display:flex;justify-content:space-between;align-items:center;gap:18px;padding:15px 0;border-bottom:1px solid var(--line)}
 .row:last-child{border-bottom:0}
 .row strong{font-family:var(--font-mono);font-size:10px;font-weight:500;letter-spacing:.08em;text-transform:uppercase;color:var(--muted)}
@@ -221,7 +221,7 @@ select:focus,input:focus{border-color:var(--signal);outline:0;box-shadow:0 0 0 1
 @keyframes spin{to{transform:rotate(360deg)}}
 #notice{position:fixed;bottom:max(20px,env(safe-area-inset-bottom));left:50%;transform:translateX(-50%);max-width:calc(100vw - 32px);padding:13px 18px;border:1px solid var(--signal);border-left-width:3px;border-radius:0;background:var(--panel);color:var(--ink);font-family:var(--font-mono);font-size:11px;letter-spacing:.02em;box-shadow:none;z-index:9}
 #notice:empty{display:none}
-dialog{width:min(520px,calc(100% - 32px));max-height:calc(100dvh - 32px);overflow:auto;padding:28px;border:1px solid var(--line);border-top:3px solid var(--signal);border-radius:0;background:var(--panel);color:var(--ink);box-shadow:none}
+dialog{overscroll-behavior:contain;width:min(520px,calc(100% - 32px));max-height:calc(100dvh - 32px);overflow:auto;padding:28px;border:1px solid var(--line);border-top:3px solid var(--signal);border-radius:0;background:var(--panel);color:var(--ink);box-shadow:none}
 dialog::backdrop{background:var(--backdrop)}
 dialog h2{font-size:26px}
 dialog p{font-size:13px;color:var(--muted)}
@@ -312,3 +312,4 @@ details[open] summary:before{content:"−"}
   .intro{animation:none}
   *{animation-duration:.01ms!important;transition-duration:.01ms!important;scroll-behavior:auto!important}
 }
+@media(max-width:780px){.slot button,.row button{min-height:44px}}
