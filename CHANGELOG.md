@@ -10,7 +10,7 @@
 - **TV tools**: a read-only framebuffer snapshot (BMP) and a virtual remote that uses the same focus and confirmation rules as the physical remote.
 
 ### Web interface
-- **PWA** manifest, icon and offline app shell.
+- **PWA** manifest, icons and a service-worker shell for secure contexts (HTTPS or localhost).
 - **QR codes** for the ODR hotspot Wi-Fi details and for the rescue address on a home network.
 - **Copy buttons** for the hotspot SSID/password/address and the home-network URL.
 - Wi-Fi setup mode shows the cached scan list with signal and security.
