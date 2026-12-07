@@ -161,11 +161,15 @@ scan_networks() {
 
 # No saved network: leave the hotspot off and let the TV wizard pick a network.
 start_setup() {
-  set_mode setup
+  setup_quiet=${1:-}
+  [ -n "$setup_quiet" ] || set_mode setup
   ssid= password=
   status starting 'Searching for Wi-Fi networks...'
   cleanup
-  prepare_radio || { status failed 'Wireless adapter unavailable. Use the ODR hotspot.'; return 1; }
+  prepare_radio || {
+    [ -n "$setup_quiet" ] || status failed 'Wireless adapter unavailable. Use the ODR hotspot.'
+    return 1
+  }
   ip link set wlan0 down || return 1
   ip addr flush dev wlan0
   ip link set wlan0 up || return 1
@@ -175,22 +179,22 @@ start_setup() {
   rm -f "$directory/wpa_supplicant.log"
   /usr/sbin/wpa_supplicant -Dnl80211 -iwlan0 -c"$directory/wpa_supplicant.conf" \
     -B -P"$directory/wpa_supplicant.pid" -f"$directory/wpa_supplicant.log" 9>&- >>/run/odr-wifi.log 2>&1 || {
-      status failed 'Wi-Fi scanning could not start. Use the ODR hotspot.'
+      [ -n "$setup_quiet" ] || status failed 'Wi-Fi scanning could not start. Use the ODR hotspot.'
       return 1
     }
   wpa_pid=$(cat "$directory/wpa_supplicant.pid" 2>/dev/null)
-  [ -n "$wpa_pid" ] || { status failed 'Wi-Fi scanning could not start.'; return 1; }
+  [ -n "$wpa_pid" ] || { [ -n "$setup_quiet" ] || status failed 'Wi-Fi scanning could not start.'; return 1; }
   attempt=0
   while [ "$attempt" -lt 10 ]; do
     /usr/sbin/wpa_cli -p "$directory/ctrl" -i wlan0 ping >/dev/null 2>&1 && break
     attempt=$((attempt + 1)); sleep 1
   done
-  [ "$attempt" -lt 10 ] || { status failed 'Wi-Fi scanning could not start.'; return 1; }
+  [ "$attempt" -lt 10 ] || { [ -n "$setup_quiet" ] || status failed 'Wi-Fi scanning could not start.'; return 1; }
   if ! scan_networks; then
-    status failed 'No Wi-Fi networks found. Scan again or use the ODR hotspot.'
+    [ -n "$setup_quiet" ] || status failed 'No Wi-Fi networks found. Scan again or use the ODR hotspot.'
     return 1
   fi
-  status starting 'Select your Wi-Fi network on the TV.'
+  [ -n "$setup_quiet" ] || status starting 'Select your Wi-Fi network on the TV.'
 }
 
 start_sta() {
@@ -340,7 +344,7 @@ else
   # Populate the scan list before the AP takes the radio. The AP page exposes
   # the result and keeps the home-network form available; no TV wizard is
   # required. A scan failure is not fatal: the hotspot still starts.
-  start_setup || :
+  start_setup quiet || :
   cleanup
   ssid= password=
   start_ap || status failed 'Recovery Wi-Fi could not start. Ethernet remains available.'
