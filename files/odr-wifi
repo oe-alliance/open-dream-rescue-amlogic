@@ -326,9 +326,10 @@ handle_request() {
   esac
 }
 
-# Bring up the last confirmed mode first. Without a saved network the TV
-# Wi-Fi setup scans first; the hotspot is one explicit choice there. Ethernet
-# never waits for Wi-Fi.
+# Bring up the last confirmed mode first. Without a saved network the ODR
+# hotspot starts directly so the box is reachable without a TV wizard. The
+# AP web page still offers the home-network form; a successful join saves the
+# credentials for the next boot. Ethernet never waits for Wi-Fi.
 if wifi_load_saved; then
   ssid=$saved_ssid password=$saved_psk
   if ! start_sta; then
@@ -336,7 +337,7 @@ if wifi_load_saved; then
     fallback_ap
   fi
 else
-  start_setup || :
+  start_ap || status failed 'Recovery Wi-Fi could not start. Ethernet remains available.'
 fi
 
 while :; do

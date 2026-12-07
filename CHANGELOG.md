@@ -1,5 +1,8 @@
 # Open Dream Rescue changelog
 
+## Unreleased
+- Start the ODR hotspot directly when no home network is saved. The home network can still be entered in the AP web interface; a successful join is saved for the next boot.
+
 ## 1.2 — 2026-12-08
 
 ### System console
