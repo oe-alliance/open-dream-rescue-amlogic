@@ -4,6 +4,7 @@ import {recoveryWifi, wifiCredentials} from '../model.mjs';
 
 const ap = {state:'ready', mode:'ap', ssid:'ODR-Two-123ABC', password:'rescue-test-1234', address:'192.168.4.1', message:'Recovery Wi-Fi is ready.'};
 const sta = {state:'ready', mode:'sta', ssid:'HomeNet', password:'', address:'192.168.1.42', message:'Connected to HomeNet.'};
+const setup = {state:'starting', mode:'setup', ssid:'', password:'', address:'', message:'Select your Wi-Fi network on the TV.'};
 
 test('Wi-Fi status only exposes validated ready credentials per mode', () => {
   assert.equal(recoveryWifi(undefined), null);
@@ -36,6 +37,11 @@ test('Wi-Fi status only exposes validated ready credentials per mode', () => {
   }
   // A client mode status never carries the home password back to the browser.
   assert.equal(recoveryWifi({...sta, password:'leaked-pass'}).state, 'failed');
+  const wizard = recoveryWifi(setup);
+  assert.equal(wizard.mode, 'setup');
+  assert.equal(wizard.ready, false);
+  assert.equal(wizard.message, 'Select your Wi-Fi network on the TV.');
+  assert.equal(recoveryWifi({...setup, state:'ready', ssid:'HomeNet', address:'192.168.1.42'}).state, 'failed');
 });
 
 test('Home Wi-Fi credentials are checked before they reach the API', () => {
@@ -94,7 +100,12 @@ test('Overview, maintenance and network show Wi-Fi; failed refresh removes crede
     assert.match(main.innerHTML, /href="http:\/\/192\.168\.1\.42\/"/);
     assert.match(main.innerHTML, /data-action="wifi-ap"/);
     assert.doesNotMatch(main.innerHTML, /rescue-test-1234/);
-    assert.equal(requests, 9);
+    device.wifi = {...setup};
+    await main.events.click({target:{closest: () => ({dataset:{action:'refresh'}})}});
+    assert.match(main.innerHTML, /Wi-Fi setup is running on the TV/);
+    assert.match(main.innerHTML, /Select your Wi-Fi network on the TV/);
+    assert.match(main.innerHTML, /data-action="wifi-ap"/);
+    assert.equal(requests, 10);
   } finally {
     for (const [key, value] of Object.entries(original)) {
       if (value === undefined) delete globalThis[key]; else globalThis[key] = value;

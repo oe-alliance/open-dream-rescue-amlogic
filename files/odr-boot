@@ -71,9 +71,10 @@ if [ "$ambiguous" = 0 ] && [ -n "$emmc" ]; then
   fi
 fi
 fi
-# Keep the remote shells closed until the default hotspot is confirmed.
+# Without a saved network the TV wizard runs first; keep the hotspot-only
+# shells closed until the daemon really starts the access point.
 if [ -s /run/odr/wifi-saved ]; then printf 'sta\n' > /run/odr/wifi-mode
-else printf 'ap\n' > /run/odr/wifi-mode
+else printf 'setup\n' > /run/odr/wifi-mode
 fi
 ip link set lo up
 if ip link set eth0 up; then

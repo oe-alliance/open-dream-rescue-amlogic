@@ -21,6 +21,19 @@
 static volatile sig_atomic_t interrupted;
 static void stop(int number) { (void)number; interrupted = 1; }
 
+/* Hand a TV setup choice to odr-wifi exactly like the web API does. */
+static bool wifi_request(const char *action, const char *ssid, const char *psk)
+{
+	static const char next[] = "/run/odr/wifi-request.next", final[] = "/run/odr/wifi-request";
+	int fd = open(next, O_WRONLY | O_CREAT | O_TRUNC | O_NOFOLLOW | O_CLOEXEC, 0600);
+	if (fd < 0) return false;
+	FILE *file = fdopen(fd, "w");
+	if (!file) { close(fd); unlink(next); return false; }
+	bool ok = fprintf(file, "%s\n%s\n%s\n", action, ssid, psk) > 0;
+	if (fclose(file) || !ok) { unlink(next); return false; }
+	return rename(next, final) == 0;
+}
+
 static bool enigma_running(void)
 {
 	DIR *dir = opendir("/proc");
@@ -272,6 +285,22 @@ int odr_display_loop(struct odr_state *s, const char *input_path)
 			memset(s->service_digits,0,sizeof(s->service_digits));s->service_requested=false;s->modal=true;
 			snprintf(s->message,sizeof(s->message),"%s",ok?"Service mode unlocked. Open GPT recovery in your browser.":"Service mode unavailable or incorrect code.");
 			dirty=true;
+		}
+		if (s->wifi_scan_requested || s->wifi_connect_requested || s->wifi_hotspot_requested) {
+			const char *action = s->wifi_connect_requested ? "connect" : s->wifi_scan_requested ? "scan" : "ap";
+			const char *ssid = s->wifi_connect_requested ? s->wifi_selected_ssid : "";
+			const char *psk = s->wifi_connect_requested ? s->wifi_password : "";
+			bool ok = wifi_request(action, ssid, psk);
+			s->wifi_scan_requested = s->wifi_connect_requested = s->wifi_hotspot_requested = false;
+			if (!ok) {
+				s->wifi_step = ODR_WIFI_LIST;
+				snprintf(s->wifi_hint, sizeof(s->wifi_hint), "The Wi-Fi service is not reachable.");
+			}
+			if (!strcmp(action, "connect") || !ok) {
+				memset(s->wifi_password, 0, sizeof(s->wifi_password));
+				s->wifi_password_length = 0;
+			}
+			dirty = true;
 		}
 		if (s->rescue && s->network_requested && !s->busy) {
 			s->network_requested = false;

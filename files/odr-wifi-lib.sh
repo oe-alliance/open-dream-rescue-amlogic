@@ -88,6 +88,39 @@ EOF
   chmod 600 "$directory/wpa_supplicant.conf"
 }
 
+# Scanning supplicant for the TV setup: no network, no association.
+wifi_config_scan() {
+  cat > "$1/wpa_supplicant.conf" <<EOF
+ctrl_interface=$1/ctrl
+update_config=0
+ap_scan=1
+EOF
+  chmod 600 "$1/wpa_supplicant.conf"
+}
+
+# Turn wpa_cli scan_results into the fixed four-field TV list:
+# signal <TAB> security <TAB> supported <TAB> ssid. Hidden and unprintable
+# names are dropped; one row per SSID with the strongest signal.
+wifi_scan_filter() {
+  awk -F '\t' '
+    NR > 1 && NF >= 5 && $1 ~ /^[0-9a-fA-F:]+$/ {
+      ssid = $5
+      gsub(/[^\040-\176]/, "", ssid)
+      if (ssid == "" || length(ssid) > 32) next
+      signal = $3 + 0
+      flags = $4
+      security = "Open"; supported = 0
+      if (flags ~ /WPA2-PSK|WPA-PSK/) { security = "WPA2"; supported = 1 }
+      else if (flags ~ /WPA3|SAE/) security = "WPA3"
+      else if (flags ~ /WEP/) security = "WEP"
+      if (!(ssid in best) || signal > best[ssid]) {
+        best[ssid] = signal; kind[ssid] = security; ok[ssid] = supported
+      }
+    }
+    END { for (ssid in best) printf "%d\t%s\t%d\t%s\n", best[ssid], kind[ssid], ok[ssid], ssid }
+  '
+}
+
 # --- Persistent settings on the shared data partition ----------------------
 # The rescue root filesystem is RAM only. The installed images keep /data on
 # the "dreambox-data" partition, which is the only writable store that

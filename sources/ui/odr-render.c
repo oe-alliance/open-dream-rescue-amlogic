@@ -169,10 +169,112 @@ static void ethernet(u32 *pixels, const struct odr_state *s)
 	center(pixels, &font_tiny, 480, value, !strcmp(s->wifi.state, "ready") ? GREEN : MUTED);
 }
 
+static void wifi_setup_list(u32 *pixels, const struct odr_state *s)
+{
+	char value[192];
+	center(pixels, &font_list, 120, "CONNECT TO YOUR WI-FI", TEXT);
+	center(pixels, &font_tiny, 165, "Select your home network, then enter its password.", BODY);
+	size_t total = s->wifi_scan_count + 2, visible = 9, top = 0;
+	if (s->wifi_scan_selected >= visible) {
+		top = s->wifi_scan_selected - visible + 1;
+		if (top + visible > total) top = total > visible ? total - visible : 0;
+	}
+	if (!s->wifi_scan_count) center(pixels, &font_far, 235, "No Wi-Fi networks found.", MUTED);
+	int row_start = s->wifi_scan_count ? 205 : 270;
+	for (size_t row = 0; row < visible && top + row < total; row++) {
+		size_t index = top + row;
+		int y = row_start + (int)row * 44;
+		bool focused = index == s->wifi_scan_selected;
+		if (focused) {
+			rect(pixels, 150, y - 6, 980, 38, DIALOG);
+			rect(pixels, 150, y - 6, 4, 38, FOCUS);
+		}
+		if (index < s->wifi_scan_count) {
+			const struct odr_wifi_network *network = &s->wifi_scan[index];
+			text(pixels, &font_far, 180, y, network->ssid, !network->supported ? DIM : focused ? TEXT : BODY, 880);
+			snprintf(value, sizeof(value), "%d dBm  |  %s%s", network->signal, network->security, network->supported ? "" : " (no PSK)");
+			text(pixels, &font_tiny, 900, y + 6, value, !network->supported ? DIM : focused ? LINK : MUTED, 1130);
+		} else {
+			const char *label = index == s->wifi_scan_count ? "Scan again" : "Use ODR hotspot (no Wi-Fi)";
+			text(pixels, &font_far, 180, y, label, focused ? LINK : MUTED, 1130);
+		}
+	}
+	const char *notice = s->wifi_hint[0] ? s->wifi_hint : s->wifi.message;
+	if (notice[0] && strcmp(notice, "Select your Wi-Fi network on the TV."))
+		center(pixels, &font_tiny, 635, notice, !strcmp(s->wifi.state, "failed") ? WARN : MUTED);
+}
+
+static void wifi_setup_password(u32 *pixels, const struct odr_state *s)
+{
+	char title[160], value[160];
+	snprintf(title, sizeof(title), "PASSWORD FOR %s", s->wifi_selected_ssid);
+	center(pixels, &font_list, 100, title, TEXT);
+	center(pixels, &font_tiny, 145, "Arrows move, OK types, digits on the remote type directly.", MUTED);
+	rect(pixels, 250, 175, 780, 50, SURFACE);
+	if (s->wifi_password_length) {
+		const char *shown = s->wifi_password;
+		if (strlen(shown) > 48) shown += strlen(shown) - 48;
+		snprintf(value, sizeof(value), "%s%s", strlen(s->wifi_password) > 48 ? "..." : "", shown);
+		center(pixels, &font_far, 190, value, TEXT);
+	} else center(pixels, &font_far, 190, "Enter the password", DIM);
+	const int x0 = 210, y0 = 250, cw = 86, ch = 54, gap = 6;
+	for (unsigned int row = 0; row < ODR_OSK_ROWS; row++) {
+		if (row < 4) {
+			for (unsigned int col = 0; col < ODR_OSK_COLS; col++) {
+				int x = x0 + (int)col * (cw + gap), y = y0 + (int)row * (ch + gap);
+				bool focused = row == s->wifi_osk_row && col == s->wifi_osk_col;
+				rect(pixels, x, y, cw, ch, focused ? FOCUS : SURFACE);
+				char cell = odr_osk_char(s->wifi_osk_page, row, col);
+				if (cell) {
+					char label[2] = {cell, 0};
+					text(pixels, &font_list, x + (cw - text_width(&font_list, label)) / 2, y + 10, label, TEXT, x + cw);
+				}
+			}
+		} else {
+			for (unsigned int action = 0; action < 5; action++) {
+				unsigned int col = action * 2;
+				int x = x0 + (int)col * (cw + gap), y = y0 + (int)row * (ch + gap), width = 2 * cw + gap;
+				bool focused = row == s->wifi_osk_row && col == s->wifi_osk_col;
+				rect(pixels, x, y, width, ch, focused ? FOCUS : SURFACE);
+				const char *label = odr_osk_action(s->wifi_osk_page, col);
+				text(pixels, &font_tiny, x + (width - text_width(&font_tiny, label)) / 2, y + 20, label, TEXT, x + width);
+			}
+		}
+	}
+	const char *notice = s->wifi_hint[0] ? s->wifi_hint : s->wifi.message;
+	if (notice[0] && strcmp(notice, "Select your Wi-Fi network on the TV.") &&
+	    strcmp(notice, "Recovery Wi-Fi is not available."))
+		center(pixels, &font_tiny, 610, notice, !strcmp(s->wifi.state, "failed") ? WARN : BODY);
+}
+
+static void wifi_setup_connecting(u32 *pixels, const struct odr_state *s)
+{
+	char value[160];
+	center(pixels, &font_list, 260, "CONNECTING ...", TEXT);
+	snprintf(value, sizeof(value), "Network: %s", s->wifi_selected_ssid);
+	center(pixels, &font_far, 330, value, BODY);
+	if (s->wifi.message[0]) center(pixels, &font_tiny, 390, s->wifi.message, MUTED);
+	center(pixels, &font_tiny, 450, "The recovery page appears when the connection is ready.", MUTED);
+}
+
+static void wifi_setup(u32 *pixels, const struct odr_state *s)
+{
+	center(pixels, &font_sel, 40, "ODR  |  Wi-Fi setup", TEXT);
+	if (s->wifi_step == ODR_WIFI_PASSWORD) wifi_setup_password(pixels, s);
+	else if (s->wifi_step == ODR_WIFI_CONNECTING) wifi_setup_connecting(pixels, s);
+	else wifi_setup_list(pixels, s);
+	rect(pixels, 0, 677, ODR_WIDTH, 43, SURFACE);
+	center(pixels, &font_tiny, 691,
+		s->wifi_step == ODR_WIFI_PASSWORD ? "OK: type   |   BACK: cancel   |   CONNECT: join Wi-Fi" :
+		s->wifi_step == ODR_WIFI_CONNECTING ? "Please wait ..." :
+		"UP / DOWN: choose   |   OK: select   |   INFO: scan again", BODY);
+}
+
 int odr_render(const struct odr_state *s, u32 *pixels)
 {
 	if (!pixels || s->count > ODR_MAX_SLOTS || (s->count && s->selected >= s->count)) return -1;
 	for (int i = 0; i < ODR_WIDTH * ODR_HEIGHT; i++) pixels[i] = GROUND;
+	if (!strcmp(s->wifi.mode, "setup")) { wifi_setup(pixels, s); return 0; }
 	center(pixels, &font_sel, 48, "ODR  |  Open Dream Rescue", TEXT);
 	char summary[128];
 	snprintf(summary, sizeof(summary), "%s  |  %s  |  %s", model(s), s->sd_recovery ? "Recovery SD" : rescue_layout_name(s->info.layout), s->demo ? "Sample data" : "ODR " ODR_VERSION);

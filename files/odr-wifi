@@ -19,7 +19,11 @@ saved_ssid= saved_psk=
 # The 6th line is the mode. Readers that predate it must be updated together
 # with this file; the build ships both.
 status() {
-  printf '%s\n%s\n%s\n%s\n%s\n%s\n' "$1" "$ssid" "$password" "$address" "$2" "$mode" > /run/odr/wifi-status.next &&
+  # The hotspot password is meant to be shown; a home network's secret never
+  # enters the status file.
+  status_password=$password
+  [ "$mode" = ap ] || status_password=
+  printf '%s\n%s\n%s\n%s\n%s\n%s\n' "$1" "$ssid" "$status_password" "$address" "$2" "$mode" > /run/odr/wifi-status.next &&
     mv /run/odr/wifi-status.next /run/odr/wifi-status
 }
 
@@ -27,6 +31,16 @@ status() {
 write_result() {
   printf '%s\n%s\n' "$1" "$2" > /run/odr/wifi-result.next &&
     mv /run/odr/wifi-result.next /run/odr/wifi-result
+}
+
+# Last useful supplicant line for the TV/web failure message. Everything is
+# reduced to printable ASCII and a fixed length.
+wifi_failure_reason() {
+  log="$directory/wpa_supplicant.log"
+  [ -f "$log" ] || log=/run/odr-wifi.log
+  tail -c 32768 "$log" 2>/dev/null |
+    grep -E 'pre-shared key may be incorrect|4-Way Handshake failed|CTRL-EVENT-ASSOC-REJECT|Association request to the driver failed|Association timed out|CTRL-EVENT-DISCONNECTED|status_code|reason=' |
+    tail -n 1 | tr -cd ' -~' | cut -c1-90
 }
 
 set_mode() {
@@ -81,6 +95,10 @@ start_ap() {
   set_mode ap
   status starting 'Starting Recovery Wi-Fi...'
   prepare_radio || return 1
+  # A previous scanning/client supplicant leaves its control socket behind;
+  # hostapd and wpa_supplicant share the same socket name.
+  rm -rf "$directory/ctrl"
+  mkdir -p "$directory/ctrl"
   if [ -z "$password" ]; then
     password=$(od -An -N6 -tx1 /dev/urandom | tr -d ' \n')
     [ "${#password}" = 12 ] || return 1
@@ -111,8 +129,75 @@ start_ap() {
   notice=
 }
 
+# One scan with the running supplicant; writes the four-field list the TV
+# reads. Returns non-zero when no usable network is visible.
+scan_networks() {
+  attempt=0
+  until /usr/sbin/wpa_cli -p "$directory/ctrl" -i wlan0 scan >/dev/null 2>&1; do
+    attempt=$((attempt + 1))
+    if [ "$attempt" -ge 5 ]; then rm -f /run/odr/wifi-scan; return 1; fi
+    sleep 1
+  done
+  attempt=0 results=
+  while [ "$attempt" -lt 12 ]; do
+    sleep 1
+    results=$(/usr/sbin/wpa_cli -p "$directory/ctrl" -i wlan0 scan_results 2>/dev/null)
+    printf '%s\n' "$results" | awk -F '\t' '
+      NR > 1 && NF >= 5 && $1 ~ /^[0-9a-fA-F:]+$/ { found = 1 }
+      END { exit found ? 0 : 1 }' && break
+    attempt=$((attempt + 1))
+  done
+  if [ "$attempt" -ge 12 ]; then rm -f /run/odr/wifi-scan; return 1; fi
+  printf '%s\n' "$results" | wifi_scan_filter > /run/odr/wifi-scan.next || {
+    rm -f /run/odr/wifi-scan /run/odr/wifi-scan.next
+    return 1
+  }
+  if [ ! -s /run/odr/wifi-scan.next ]; then
+    rm -f /run/odr/wifi-scan /run/odr/wifi-scan.next
+    return 1
+  fi
+  mv /run/odr/wifi-scan.next /run/odr/wifi-scan
+}
+
+# No saved network: leave the hotspot off and let the TV wizard pick a network.
+start_setup() {
+  set_mode setup
+  ssid= password=
+  status starting 'Searching for Wi-Fi networks...'
+  cleanup
+  prepare_radio || { status failed 'Wireless adapter unavailable. Use the ODR hotspot.'; return 1; }
+  ip link set wlan0 down || return 1
+  ip addr flush dev wlan0
+  ip link set wlan0 up || return 1
+  rm -rf "$directory/ctrl"
+  mkdir -p "$directory/ctrl"
+  wifi_config_scan "$directory" || return 1
+  rm -f "$directory/wpa_supplicant.log"
+  /usr/sbin/wpa_supplicant -Dnl80211 -iwlan0 -c"$directory/wpa_supplicant.conf" \
+    -B -P"$directory/wpa_supplicant.pid" -f"$directory/wpa_supplicant.log" 9>&- >>/run/odr-wifi.log 2>&1 || {
+      status failed 'Wi-Fi scanning could not start. Use the ODR hotspot.'
+      return 1
+    }
+  wpa_pid=$(cat "$directory/wpa_supplicant.pid" 2>/dev/null)
+  [ -n "$wpa_pid" ] || { status failed 'Wi-Fi scanning could not start.'; return 1; }
+  attempt=0
+  while [ "$attempt" -lt 10 ]; do
+    /usr/sbin/wpa_cli -p "$directory/ctrl" -i wlan0 ping >/dev/null 2>&1 && break
+    attempt=$((attempt + 1)); sleep 1
+  done
+  [ "$attempt" -lt 10 ] || { status failed 'Wi-Fi scanning could not start.'; return 1; }
+  if ! scan_networks; then
+    status failed 'No Wi-Fi networks found. Scan again or use the ODR hotspot.'
+    return 1
+  fi
+  status starting 'Select your Wi-Fi network on the TV.'
+}
+
 start_sta() {
-  set_mode sta
+  # In the TV setup the radio stays in "setup" while it tries; the mode only
+  # changes once the connection is real, so the wizard can show progress and
+  # telnet/FTP stay closed.
+  [ "$mode" = setup ] || set_mode sta
   status starting "Connecting to $ssid..."
   prepare_radio || return 1
   ip link set wlan0 down || return 1
@@ -121,9 +206,9 @@ start_sta() {
   rm -rf "$directory/ctrl"
   mkdir -p "$directory/ctrl"
   wifi_config_sta "$directory" "$ssid" "$password" || return 1
-  rm -f /run/odr/wlan-address
+  rm -f /run/odr/wlan-address "$directory/wpa_supplicant.log"
   /usr/sbin/wpa_supplicant -Dnl80211 -iwlan0 -c"$directory/wpa_supplicant.conf" \
-    -B -P"$directory/wpa_supplicant.pid" 9>&- >>/run/odr-wifi.log 2>&1 || return 1
+    -B -P"$directory/wpa_supplicant.pid" -f"$directory/wpa_supplicant.log" 9>&- >>/run/odr-wifi.log 2>&1 || return 1
   wpa_pid=$(cat "$directory/wpa_supplicant.pid" 2>/dev/null)
   [ -n "$wpa_pid" ] || return 1
   attempt=0
@@ -146,6 +231,7 @@ start_sta() {
   address=$(sed -n '1s,/.*,,p' /run/odr-wlan-address)
   [ -n "$address" ] || return 1
   password=
+  [ "$mode" = setup ] && set_mode sta
   block_remote_shells
   status ready "Connected to $ssid. This page is reachable at http://$address/ on the same network."
 }
@@ -167,6 +253,7 @@ handle_request() {
         write_result error 'The network name or password is not accepted.'
         return 0
       fi
+      previous_mode=$mode
       cleanup
       # Close the hotspot-only shells before the radio joins the home network.
       block_remote_shells
@@ -177,10 +264,37 @@ handle_request() {
         else
           write_result ok "Connected to $req_ssid. The ODR hotspot is off. Settings last until the next restart."
         fi
+      elif [ "$previous_mode" = setup ]; then
+        # TV setup: no hotspot to fall back to; scan again for another choice.
+        reason=$(wifi_failure_reason)
+        [ -n "$reason" ] || reason='no association'
+        start_setup
+        status failed "Could not connect to '$req_ssid': $reason"
+        write_result error "Could not connect to '$req_ssid': $reason"
       else
-        notice="Could not connect to '$req_ssid'."
+        reason=$(wifi_failure_reason)
+        [ -n "$reason" ] || reason='no association'
+        notice="Could not connect to '$req_ssid': $reason."
         fallback_ap
-        write_result error "Could not connect to '$req_ssid'. The ODR hotspot is active again; check the network name and password."
+        write_result error "Could not connect to '$req_ssid': $reason"
+      fi
+      ;;
+    scan)
+      if [ "$mode" != setup ]; then
+        write_result error 'Scanning is only available during Wi-Fi setup.'
+      elif [ -n "$wpa_pid" ] && kill -0 "$wpa_pid" 2>/dev/null; then
+        status starting 'Searching for Wi-Fi networks...'
+        if scan_networks; then
+          status starting 'Select your Wi-Fi network on the TV.'
+          write_result ok 'Scan complete.'
+        else
+          status failed 'No Wi-Fi networks found. Scan again or use the ODR hotspot.'
+          write_result error 'No Wi-Fi networks found.'
+        fi
+      elif start_setup; then
+        write_result ok 'Scan complete.'
+      else
+        write_result error 'Wi-Fi scanning failed.'
       fi
       ;;
     ap)
@@ -212,10 +326,9 @@ handle_request() {
   esac
 }
 
-# Bring up the last confirmed mode first. Without a saved network the hotspot
-# is the default, so remote access over Ethernet never waits for Wi-Fi.
-# odr-boot already closed telnet/FTP when a saved network exists; a mode is
-# only published once the radio state is really being changed.
+# Bring up the last confirmed mode first. Without a saved network the TV
+# Wi-Fi setup scans first; the hotspot is one explicit choice there. Ethernet
+# never waits for Wi-Fi.
 if wifi_load_saved; then
   ssid=$saved_ssid password=$saved_psk
   if ! start_sta; then
@@ -223,7 +336,7 @@ if wifi_load_saved; then
     fallback_ap
   fi
 else
-  start_ap || status failed 'Recovery Wi-Fi could not start. Retrying; Ethernet remains available.'
+  start_setup || :
 fi
 
 while :; do
@@ -240,6 +353,10 @@ while :; do
     if ! sta_alive; then
       notice="The connection to '$ssid' was lost."
       fallback_ap
+    fi
+  elif [ "$mode" = setup ]; then
+    if [ -z "$wpa_pid" ] || ! kill -0 "$wpa_pid" 2>/dev/null; then
+      start_setup || sleep 5
     fi
   fi
   sleep 2
