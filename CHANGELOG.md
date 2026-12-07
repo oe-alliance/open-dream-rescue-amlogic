@@ -1,8 +1,8 @@
 # Open Dream Rescue changelog
 
 ## Unreleased
-- Scan once before starting the hotspot when no home network is saved. The AP web form shows the scan list and can prefill the network name.
-- The hotspot starts directly instead of waiting for the TV wizard.
+- Keep the Wi-Fi scan on the TV wizard. If the initial scan fails, ODR falls back to the hotspot instead of leaving the box unreachable.
+- The hotspot web form no longer duplicates the TV scan list; it remains a manual fallback.
 
 ## 1.2 — 2026-12-08
 
