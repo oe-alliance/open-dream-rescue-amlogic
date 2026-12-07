@@ -46,6 +46,10 @@ function qrMarkup(value, label) {
   } catch (error) { return ''; }
 }
 const copyButton = (value, label) => `<button type="button" class="secondary copy-button" data-copy="${escape(value)}" aria-label="${escape(label)}">Copy</button>`;
+function wifiScanMarkup(scan, interactive = false) {
+  if (!Array.isArray(scan) || !scan.length) return '';
+  return `<div class="scan-list" aria-label="Wi-Fi scan results">${scan.slice(0, 12).map(item => `<div class="scan-row"><span class="signal" aria-label="${Number(item.signal) + 120} percent signal">${Number(item.signal) > -60 ? '▮▮▮' : Number(item.signal) > -75 ? '▮▮▯' : '▮▯▯'}</span><strong>${escape(item.ssid)}</strong><small>${escape(item.security || 'open')}${item.supported ? '' : ' · not WPA2'}</small>${interactive && item.supported ? `<button type="button" class="secondary scan-use" data-action="wifi-pick" data-ssid="${escape(item.ssid)}">Use</button>` : '<span></span>'}</div>`).join('')}</div>`;
+}
 async function copyText(value) {
   try {
     await navigator.clipboard.writeText(value);
@@ -103,14 +107,12 @@ function wifiCard() {
     return `<section class="card panel recovery-wifi"><h2>Home Wi-Fi</h2><div class="row"><strong>Status</strong><span>Connected</span></div><div class="row"><strong>Network</strong><span class="wifi-value">${escape(wifi.ssid)}</span></div><div class="row"><strong>Web address</strong><span><a href="${escape(url)}">${escape(url)}</a>${copyButton(url, 'Copy the rescue address')}</span></div><div class="wifi-share">${qrMarkup(url, 'QR code for the rescue address')}<p class="small muted">Scan to open this rescue console from another device on the home network.</p></div><p class="hint">This rescue interface is reachable by every device on your home network. Telnet and FTP are disabled in this mode.</p><div class="actions"><button class="secondary" data-action="wifi-ap">Use ODR hotspot</button><button class="secondary" data-action="wifi-forget">Forget network</button></div><p class="small muted">Returning to the hotspot closes this page. Reconnect to the ODR Wi-Fi shown on your TV.</p></section>`;
   }
   if (wifi.mode === 'setup') {
-    const scan = Array.isArray(device.wifiScan) ? device.wifiScan.filter(item => item && typeof item.ssid === 'string').slice(0, 12) : [];
-    const scanList = scan.length ? `<div class="scan-list">${scan.map(item => `<div class="scan-row"><span class="signal" aria-label="${Number(item.signal) + 120} percent signal">${Number(item.signal) > -60 ? '▮▮▮' : Number(item.signal) > -75 ? '▮▮▯' : '▮▯▯'}</span><strong>${escape(item.ssid)}</strong><small>${escape(item.security || 'open')}${item.supported ? '' : ' · not WPA2'}</small></div>`).join('')}</div>` : '';
-    return `<section class="card panel recovery-wifi"><h2>Recovery Wi-Fi</h2><p>Wi-Fi setup is running on the TV. Choose your home network and enter its password with the remote; the TV shows the web address once the connection is ready.</p><p class="small muted">${escape(wifi.message || 'Waiting for a network.')}</p>${scanList}<div class="actions"><button class="secondary" data-action="wifi-ap"${disabled(demo || device.readOnly)}>Start ODR hotspot</button>${refresh}</div></section>`;
+    return `<section class="card panel recovery-wifi"><h2>Recovery Wi-Fi</h2><p>Wi-Fi setup is running on the TV. Choose your home network and enter its password with the remote; the TV shows the web address once the connection is ready.</p><p class="small muted">${escape(wifi.message || 'Waiting for a network.')}</p>${wifiScanMarkup(device.wifiScan)}<div class="actions"><button class="secondary" data-action="wifi-ap"${disabled(demo || device.readOnly)}>Start ODR hotspot</button>${refresh}</div></section>`;
   }
   if (wifi.ready) {
     const url = `http://${wifi.address}/`;
     return `<section class="card panel recovery-wifi"><h2>Recovery Wi-Fi</h2><div class="row"><strong>Status</strong><span>Ready</span></div><p>Connect your phone or computer to this network, then open the address below.</p><div class="row"><strong>SSID</strong><span class="wifi-value">${escape(wifi.ssid)}${copyButton(wifi.ssid, 'Copy the hotspot name')}</span></div><div class="row"><strong>Password</strong><span class="wifi-value">${escape(wifi.password)}${copyButton(wifi.password, 'Copy the hotspot password')}</span></div><div class="row"><strong>Web address</strong><span><a href="${escape(url)}">${escape(url)}</a>${copyButton(url, 'Copy the hotspot address')}</span></div><div class="wifi-share">${qrMarkup(wifiQrText(wifi.ssid, wifi.password), 'QR code with the hotspot Wi-Fi details')}<p class="small muted">Scan to join the hotspot and open the rescue console.</p></div><p class="hint">This hotspot gives local access to ODR and has no Internet connection. Connect the receiver to your home Wi-Fi below for online image downloads.</p><p class="small muted">If your phone reports no Internet connection, choose to stay connected. The hotspot password may change after restarting ODR.</p>${refresh}</section>
-      <section class="card panel recovery-wifi"><h2>Home Wi-Fi</h2><p>Leave the hotspot and join your router instead. The receiver then has Internet access for image downloads.</p><form id="wifi-form"><label class="form-row">Network name<input name="ssid" maxlength="32" autocomplete="off" required></label><label class="form-row">Password<input name="psk" type="password" maxlength="63" minlength="8" autocomplete="off" required></label><p class="warning">The hotspot stops while ODR connects, so this page disconnects. Find the new address on your TV. Telnet and FTP are disabled on the home network.</p><div class="actions"><button${disabled(demo || device.readOnly)}>Connect to home Wi-Fi</button>${refresh}</div></form></section>`;
+      <section class="card panel recovery-wifi"><h2>Home Wi-Fi</h2><p>Leave the hotspot and join your router instead. The receiver then has Internet access for image downloads.</p>${wifiScanMarkup(device.wifiScan, true)}${Array.isArray(device.wifiScan) && device.wifiScan.length ? '<p class="small muted">Networks seen before the hotspot started. Select one to fill the form.</p>' : ''}<form id="wifi-form"><label class="form-row">Network name<input name="ssid" maxlength="32" autocomplete="off" required></label><label class="form-row">Password<input name="psk" type="password" maxlength="63" minlength="8" autocomplete="off" required></label><p class="warning">The hotspot stops while ODR connects, so this page disconnects. Find the new address on your TV. Telnet and FTP are disabled on the home network.</p><div class="actions"><button${disabled(demo || device.readOnly)}>Connect to home Wi-Fi</button>${refresh}</div></form></section>`;
   }
   return `<section class="card panel recovery-wifi"><h2>Recovery Wi-Fi</h2><div class="row"><strong>Status</strong><span>${labels[wifi.state] || 'Unavailable'}</span></div><p class="muted">${escape(wifi.message || 'Recovery Wi-Fi is not ready.')}</p><div class="actions"><button class="secondary" data-action="wifi-ap"${disabled(demo || device.readOnly)}>Start ODR hotspot</button>${refresh}</div></section>`;
 }
@@ -410,6 +412,15 @@ main.addEventListener('click',async event=>{
         if(!rescueOffer?.internalAvailable || rescueOffer.installed || rescueOffer.entries[0].id!==pendingFirmware.id)throw Error('Check for ODR updates again.');
         if(await confirm('Install Open Dream Rescue?',`Replace internal rescue on ${device.modelLabel} with the checked online build. Keep the power on until verification finishes. Your image slots and Recovery SD will stay unchanged.`,'Install ODR'))await startJob({action:'rescue-update',target:pendingFirmware.id,cid:internal[0].cid,confirmed:'yes'});
       } else if(await confirm('Install firmware?',`${pendingFirmware.type==='bootloader'?'Bootloader':'Front processor'} ${pendingFirmware.version} for ${device.modelLabel}. Keep the power connected and have a recovery SD card ready.`,'Install firmware'))await startJob({action:'firmware-update',target:pendingFirmware.id,cid:internal[0].cid,confirmed:'yes'});
+    }
+    else if(action==='wifi-pick'){
+      const ssid=button.dataset.ssid||'';
+      const ssidInput=document.querySelector('#wifi-form input[name="ssid"]');
+      const pskInput=document.querySelector('#wifi-form input[name="psk"]');
+      if(!ssidInput)throw Error('Open the Home Wi-Fi form first.');
+      ssidInput.value=ssid;
+      if(pskInput && pskInput.focus)pskInput.focus();
+      notify(`Selected ${ssid}. Enter its password.`);
     }
     else if(action==='wifi-ap' || action==='wifi-forget'){
       if(demo || device.readOnly)throw Error('Wi-Fi settings require the rescue system.');

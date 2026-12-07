@@ -1,7 +1,8 @@
 # Open Dream Rescue changelog
 
 ## Unreleased
-- Start the ODR hotspot directly when no home network is saved. The home network can still be entered in the AP web interface; a successful join is saved for the next boot.
+- Scan once before starting the hotspot when no home network is saved. The AP web form shows the scan list and can prefill the network name.
+- The hotspot starts directly instead of waiting for the TV wizard.
 
 ## 1.2 — 2026-12-08
 

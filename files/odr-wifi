@@ -69,7 +69,7 @@ block_remote_shells() {
 cleanup() {
   if [ -n "$dhcp_pid" ]; then kill "$dhcp_pid" 2>/dev/null; wait "$dhcp_pid" 2>/dev/null; dhcp_pid=; fi
   if [ -n "$ap_pid" ]; then kill "$ap_pid" 2>/dev/null; wait "$ap_pid" 2>/dev/null; ap_pid=; fi
-  if [ -n "$wpa_pid" ]; then kill "$wpa_pid" 2>/dev/null; wpa_pid=; fi
+  if [ -n "$wpa_pid" ]; then kill "$wpa_pid" 2>/dev/null; wait "$wpa_pid" 2>/dev/null; wpa_pid=; fi
   ip addr flush dev wlan0 2>/dev/null
   while ip route del default dev wlan0 2>/dev/null; do :; done
   address=
@@ -337,6 +337,12 @@ if wifi_load_saved; then
     fallback_ap
   fi
 else
+  # Populate the scan list before the AP takes the radio. The AP page exposes
+  # the result and keeps the home-network form available; no TV wizard is
+  # required. A scan failure is not fatal: the hotspot still starts.
+  start_setup || :
+  cleanup
+  ssid= password=
   start_ap || status failed 'Recovery Wi-Fi could not start. Ethernet remains available.'
 fi
 
