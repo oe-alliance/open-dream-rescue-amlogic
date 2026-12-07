@@ -89,13 +89,13 @@ for (const [name, item] of entries) {
 	for (let i = 0; i < count; i++) assert.ok(![2, 3].includes(item.data.readUInt32LE(offset + i * size)), `Dynamic segment: ${name}`);
 	elfs.push(name);
 }
-assert.deepEqual(elfs.sort(), ['usr/sbin/hostapd', 'usr/sbin/hostapd_cli', 'usr/sbin/wpa_supplicant', 'usr/sbin/wpa_cli', 'usr/sbin/to-the-rescue', 'usr/sbin/odr-device-identity', 'usr/sbin/odr-network', 'bin/busybox', 'usr/bin/bsdtar', 'usr/bin/curl', 'usr/bin/mtools', 'usr/bin/recovery-ui-odr', 'usr/sbin/e2fsck', 'usr/sbin/fsck.fat', 'usr/sbin/lighttpd', 'usr/sbin/mkfs.ext4', 'usr/sbin/mkfs.fat', 'usr/sbin/odr-api', 'usr/sbin/odr-backup', 'usr/sbin/odr-firmware-boot', 'usr/sbin/odr-nrf52', 'usr/sbin/odr-gpt', 'usr/sbin/odr-image-archive', 'usr/sbin/odr-image-install', 'usr/sbin/odr-kernel-pack', 'usr/sbin/odr-boot-slot', 'usr/sbin/odr-sd-card', 'usr/sbin/odr-system-sd', 'usr/sbin/sfdisk', 'usr/sbin/tune2fs'].sort());
+assert.deepEqual(elfs.sort(), ['usr/sbin/hostapd', 'usr/sbin/hostapd_cli', 'usr/sbin/wpa_supplicant', 'usr/sbin/wpa_cli', 'usr/sbin/to-the-rescue', 'usr/sbin/odr-device-identity', 'usr/sbin/odr-network', 'bin/busybox', 'usr/bin/bsdtar', 'usr/bin/curl', 'usr/bin/mtools', 'usr/bin/recovery-ui-odr', 'usr/sbin/e2fsck', 'usr/sbin/fsck.fat', 'usr/sbin/lighttpd', 'usr/sbin/mkfs.ext4', 'usr/sbin/mkfs.fat', 'usr/sbin/odr-api', 'usr/sbin/odr-menu-edit', 'usr/sbin/odr-screenshot', 'usr/sbin/odr-backup', 'usr/sbin/odr-firmware-boot', 'usr/sbin/odr-nrf52', 'usr/sbin/odr-gpt', 'usr/sbin/odr-image-archive', 'usr/sbin/odr-image-install', 'usr/sbin/odr-kernel-pack', 'usr/sbin/odr-boot-slot', 'usr/sbin/odr-sd-card', 'usr/sbin/odr-system-sd', 'usr/sbin/sfdisk', 'usr/sbin/tune2fs'].sort());
 for (const line of fs.readFileSync(path.join(path.dirname(file), 'vendor-manifest.sha256'), 'utf8').trim().split('\n')) {
 	const [sha, name] = line.split('  ');
 	if (name.startsWith('lib/') || name.startsWith('etc/')) assert.equal(digest(entry(name).data), sha);
 	if (/^dream(one|two)(\/|\.dtb$)/.test(name)) assert.equal(digest(entry('usr/share/odr/vendor/' + name).data), sha);
 }
-assert.equal(entry('etc/rescue-version').data.toString(), '1.1\n');
+assert.equal(entry('etc/rescue-version').data.toString(), '1.2\n');
 assert.match(entry('etc/init.d/odr-boot').data.toString(), /mount -t ext4 -o ro,noload/);
 assert.match(entry('etc/init.d/odr-boot').data.toString(), /umount \/mnt\/odr-data/);
 assert.match(entry('etc/init.d/odr-boot').data.toString(), /if \[ "\$boot_profile" = internal \]; then/);
@@ -123,5 +123,5 @@ assert.match(entry('etc/odr-ota-base').data.toString(), /^https:\/\/raw.githubus
 assert.ok((entry('etc/ssl/certs/ca-certificates.crt').data.toString().match(/BEGIN CERTIFICATE/g) || []).length >= 100);
 assert.match(entry('etc/lighttpd/lighttpd.conf').data.toString(), /server.stream-request-body = 2/);
 for (const asset of ['styles.css','app.mjs']) assert.ok(entry('usr/share/odr-web/index.html').data.toString().includes(`${asset}?v=${digest(entry('usr/share/odr-web/'+asset).data).slice(0,16)}`));
-for (const asset of ['model.mjs','progress.mjs','demo.mjs']) assert.ok(entry('usr/share/odr-web/app.mjs').data.toString().includes(`${asset}?v=${digest(entry('usr/share/odr-web/'+asset).data).slice(0,16)}`));
-console.log(JSON.stringify({file, model, bootProfile, version:'1.1', bytes:bytes.length, sha256:digest(bytes), ramdiskBytes:parts.ramdisk.length, ramdiskSha256:digest(parts.ramdisk), entries:entries.size, staticUserspace:elfs, androidIdValid:true, deviceNodesValid:true, bootTested:false}, null, 2));
+for (const asset of ['model.mjs','progress.mjs','demo.mjs','qrcode.mjs']) assert.ok(entry('usr/share/odr-web/app.mjs').data.toString().includes(`${asset}?v=${digest(entry('usr/share/odr-web/'+asset).data).slice(0,16)}`));
+console.log(JSON.stringify({file, model, bootProfile, version:'1.2', bytes:bytes.length, sha256:digest(bytes), ramdiskBytes:parts.ramdisk.length, ramdiskSha256:digest(parts.ramdisk), entries:entries.size, staticUserspace:elfs, androidIdValid:true, deviceNodesValid:true, bootTested:false}, null, 2));

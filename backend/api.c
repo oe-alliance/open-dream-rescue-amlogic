@@ -17,7 +17,10 @@
 #include <sys/random.h>
 #include <sys/stat.h>
 #include <sys/statfs.h>
+#include <sys/statvfs.h>
+#include <sys/utsname.h>
 #include <sys/wait.h>
+#include <time.h>
 #include <unistd.h>
 #include <linux/magic.h>
 #include "device-model.h"
@@ -33,9 +36,11 @@
 #include "service-mode.h"
 #include "slot-storage.h"
 #include "rescue-update.h"
+#include "sha256.h"
 
 static char job_id[33], job_action[32];
 static char wifi_ssid[33], wifi_psk[64];
+static char menu_text[65537];
 static struct odr_image uploaded_image;
 
 static void json(const char *s)
@@ -80,6 +85,9 @@ static void firmware_response(bool rescue);
 static void firmware_ready_response(void);
 static int firmware_worker(const char *action,const char *target,const char *cid);
 static void backup_file(const char *query);
+static bool field(const char *body, const char *key, char *out, size_t size);
+static bool field_text(const char *body, const char *key, char *out, size_t size);
+static bool field_menu(const char *body, const char *key, char *out, size_t size);
 
 static int run(char *const args[], bool quiet)
 {
@@ -91,6 +99,484 @@ static int run(char *const args[], bool quiet)
 	int status; while (waitpid(pid, &status, 0) < 0) if (errno != EINTR) return -1;
 	return WIFEXITED(status) ? WEXITSTATUS(status) : -1;
 }
+
+static bool read_file(const char *path, char *buffer, size_t capacity, size_t *length, bool nofollow)
+{
+	*length = 0;
+	int flags = O_RDONLY | O_CLOEXEC | (nofollow ? O_NOFOLLOW : 0);
+	int fd = open(path, flags);
+	if (fd < 0) return false;
+	struct stat st;
+	if (fstat(fd, &st) || !S_ISREG(st.st_mode) || (uint64_t)st.st_size >= capacity) { close(fd); return false; }
+	size_t used = 0;
+	for (;;) {
+		ssize_t n = read(fd, buffer + used, capacity - 1 - used);
+		if (n < 0 && errno == EINTR) continue;
+		if (n <= 0) break;
+		used += (size_t)n;
+		if (used >= capacity - 1) { close(fd); return false; }
+	}
+	close(fd);
+	buffer[used] = 0;
+	*length = used;
+	return true;
+}
+
+struct menu_entry { char title[128]; unsigned int partition; bool recovery; };
+struct menu_info {
+	bool available, valid;
+	char error[160];
+	unsigned int count, default_entry, timeout;
+	struct menu_entry entries[128];
+};
+
+static const char *trimmed(const char *line, size_t *length)
+{
+	while (*length && (line[*length - 1] == '\r' || line[*length - 1] == ' ' || line[*length - 1] == '\t')) (*length)--;
+	while (*length && (*line == ' ' || *line == '\t')) { line++; (*length)--; }
+	return line;
+}
+
+static void menu_read(struct menu_info *menu)
+{
+	memset(menu, 0, sizeof(*menu));
+	menu->timeout = 5;
+	char data[65537];
+	size_t length;
+	if (!read_file("/data/bootconfig.txt", data, sizeof(data), &length, true)) return;
+	menu->available = true;
+	const char *at = data, *end = data + length;
+	unsigned int section = 0, commands = 0;
+	bool in_section = false, have_default = false, have_timeout = false;
+	while (at < end) {
+		const char *begin = at;
+		const char *newline = memchr(at, '\n', (size_t)(end - at));
+		at = newline ? newline + 1 : end;
+		size_t line_length = (size_t)((newline ? newline : end) - begin);
+		const char *line = trimmed(begin, &line_length);
+		if (!line_length || *line == '#' || *line == ';') continue;
+		if (*line == '[') {
+			if (in_section && commands != 1) { snprintf(menu->error, sizeof(menu->error), "Entry %u has %u commands.", section, commands); menu->valid = false; return; }
+			if (line_length < 3 || line[line_length - 1] != ']' || line_length - 2 >= sizeof(menu->entries[0].title)) { snprintf(menu->error, sizeof(menu->error), "A menu title is invalid."); menu->valid = false; return; }
+			if (section >= 128) { snprintf(menu->error, sizeof(menu->error), "The menu has too many entries."); menu->valid = false; return; }
+			memcpy(menu->entries[section].title, line + 1, line_length - 2);
+			menu->entries[section].title[line_length - 2] = 0;
+			section++; commands = 0; in_section = true;
+			continue;
+		}
+		if (!in_section) {
+			if (!strncmp(line, "default=", 8)) {
+				if (have_default) { snprintf(menu->error, sizeof(menu->error), "Duplicate default setting."); menu->valid = false; return; }
+				char *number_end; unsigned long value = strtoul(line + 8, &number_end, 10);
+				if (*number_end || value > 127) { snprintf(menu->error, sizeof(menu->error), "The default entry is invalid."); menu->valid = false; return; }
+				menu->default_entry = (unsigned int)value; have_default = true;
+			} else if (!strncmp(line, "timeout=", 8)) {
+				if (have_timeout) { snprintf(menu->error, sizeof(menu->error), "Duplicate timeout setting."); menu->valid = false; return; }
+				char *number_end; unsigned long value = strtoul(line + 8, &number_end, 10);
+				if (*number_end || value > 60) { snprintf(menu->error, sizeof(menu->error), "The menu timeout is invalid."); menu->valid = false; return; }
+				menu->timeout = (unsigned int)value; have_timeout = true;
+			} else if (!memchr(line, '=', line_length)) {
+				snprintf(menu->error, sizeof(menu->error), "A menu setting is malformed."); menu->valid = false; return;
+			}
+			continue;
+		}
+		if (!strncmp(line, "cmd=", 4)) {
+			if (++commands > 1) { snprintf(menu->error, sizeof(menu->error), "Entry %u has more than one command.", section); menu->valid = false; return; }
+			char command[1025];
+			if (line_length - 4 >= sizeof(command)) { snprintf(menu->error, sizeof(menu->error), "A boot command is too long."); menu->valid = false; return; }
+			memcpy(command, line + 4, line_length - 4); command[line_length - 4] = 0;
+			unsigned int partition;
+			if (sscanf(command, "ext4load mmc 1:%u", &partition) == 1) menu->entries[section - 1].partition = partition;
+			else if (strstr(command, "imgread kernel recovery")) menu->entries[section - 1].recovery = true;
+		} else if (!memchr(line, '=', line_length)) {
+			snprintf(menu->error, sizeof(menu->error), "An entry line is malformed."); menu->valid = false; return;
+		}
+	}
+	if (in_section && commands != 1) { snprintf(menu->error, sizeof(menu->error), "Entry %u has %u commands.", section, commands); menu->valid = false; return; }
+	if (!section) { snprintf(menu->error, sizeof(menu->error), "The boot menu is empty."); menu->valid = false; return; }
+	if (menu->default_entry >= section) { snprintf(menu->error, sizeof(menu->error), "The default entry does not exist."); menu->valid = false; return; }
+	menu->count = section;
+	menu->valid = true;
+}
+
+static void menu_json(const struct menu_info *menu, bool editable)
+{
+	printf("{\"available\":%s,\"valid\":%s,\"editable\":%s,\"source\":\"/data/bootconfig.txt\"",
+	       menu->available ? "true" : "false", menu->valid ? "true" : "false", editable ? "true" : "false");
+	fputs(",\"error\":", stdout); json(menu->error);
+	printf(",\"count\":%u,\"default\":%u,\"timeout\":%u,\"entries\":[", menu->count, menu->default_entry, menu->timeout);
+	for (unsigned int i = 0; i < menu->count; i++) {
+		if (i) putchar(',');
+		fputs("{\"title\":", stdout); json(menu->entries[i].title);
+		printf(",\"partition\":%u,\"recovery\":%s,\"default\":%s}", menu->entries[i].partition,
+		       menu->entries[i].recovery ? "true" : "false", i == menu->default_entry ? "true" : "false");
+	}
+	puts("]}");
+}
+
+static void health_json(void)
+{
+	double uptime = 0, load[3] = {0};
+	FILE *file = fopen("/proc/uptime", "r");
+	if (file) { if (fscanf(file, "%lf", &uptime) != 1) uptime = 0; fclose(file); }
+	file = fopen("/proc/loadavg", "r");
+	if (file) { if (fscanf(file, "%lf %lf %lf", &load[0], &load[1], &load[2]) != 3) load[0] = load[1] = load[2] = 0; fclose(file); }
+	struct statvfs root = {0};
+	unsigned long long total = 0, free_bytes = 0;
+	if (!statvfs("/", &root)) { total = (unsigned long long)root.f_blocks * root.f_frsize; free_bytes = (unsigned long long)root.f_bavail * root.f_frsize; }
+	int millidegrees = 0;
+	bool temperature = false;
+	file = fopen("/sys/class/thermal/thermal_zone0/temp", "r");
+	if (file) { if (fscanf(file, "%d", &millidegrees) == 1 && millidegrees > -50000 && millidegrees < 200000) temperature = true; fclose(file); }
+	printf("{\"uptimeSeconds\":%.0f,\"load\":[%.2f,%.2f,%.2f],\"temperatureC\":", uptime, load[0], load[1], load[2]);
+	if (temperature) printf("%.1f", millidegrees / 1000.0); else fputs("null", stdout);
+	printf(",\"root\":{\"totalBytes\":%llu,\"availableBytes\":%llu}}", total, free_bytes);
+}
+
+static void wifi_scan_json(void)
+{
+	FILE *file = fopen("/run/odr/wifi-scan", "r");
+	char row[512];
+	bool first = true;
+	putchar('[');
+	while (file && fgets(row, sizeof(row), file)) {
+		row[strcspn(row, "\r\n")] = 0;
+		char *signal = row, *security = strchr(signal, '\t'); if (!security) continue; *security++ = 0;
+		char *supported = strchr(security, '\t'); if (!supported) continue; *supported++ = 0;
+		char *ssid = strchr(supported, '\t'); if (!ssid) continue; *ssid++ = 0;
+		char extra; long value;
+		if (sscanf(signal, "%ld%c", &value, &extra) != 1 || value < -120 || value > 0) continue;
+		if ((strcmp(supported, "0") && strcmp(supported, "1")) || !*ssid || strlen(ssid) > 32 || strlen(security) > 11) continue;
+		bool printable = true;
+		for (const char *p = ssid; *p; p++) if ((unsigned char)*p < 32 || (unsigned char)*p > 126) printable = false;
+		for (const char *p = security; *p; p++) if ((unsigned char)*p < 32 || (unsigned char)*p > 126) printable = false;
+		if (!printable) continue;
+		if (!first) putchar(',');
+		first = false;
+		printf("{\"ssid\":"); json(ssid); printf(",\"signal\":%ld,\"security\":", value); json(security);
+		printf(",\"supported\":%s}", *supported == '1' ? "true" : "false");
+	}
+	if (file) fclose(file);
+	putchar(']');
+}
+
+static bool copy_stream(FILE *source, const char *output, uint64_t limit, char *error, size_t error_size)
+{
+	int fd = open(output, O_WRONLY | O_CREAT | O_EXCL | O_NOFOLLOW | O_CLOEXEC, 0600);
+	if (fd < 0) return false;
+	char buffer[16384];
+	uint64_t written = 0;
+	bool ok = true;
+	for (;;) {
+		size_t n = fread(buffer, 1, sizeof(buffer), source);
+		if (written + n > limit) { snprintf(error, error_size, "A support file exceeded its size limit."); ok = false; break; }
+		for (size_t done = 0; done < n;) {
+			ssize_t count = write(fd, buffer + done, n - done);
+			if (count < 0 && errno == EINTR) continue;
+			if (count <= 0) { ok = false; break; }
+			done += (size_t)count;
+		}
+		written += n;
+		if (!ok || n < sizeof(buffer)) break;
+	}
+	if (ok && ferror(source)) ok = false;
+	if (ok && fsync(fd)) ok = false;
+	if (close(fd)) ok = false;
+	return ok;
+}
+
+static bool copy_regular(const char *source, const char *directory, const char *name, char *error, size_t error_size)
+{
+	char path[512];
+	snprintf(path, sizeof(path), "%s/%s", directory, name);
+	int fd = open(source, O_RDONLY | O_NOFOLLOW | O_CLOEXEC);
+	if (fd < 0) return true; /* optional log */
+	struct stat st;
+	if (fstat(fd, &st) || !S_ISREG(st.st_mode) || st.st_size > 4 * 1024 * 1024) { close(fd); return true; }
+	FILE *file = fdopen(fd, "r");
+	if (!file) { close(fd); return true; }
+	bool ok = copy_stream(file, path, 4 * 1024 * 1024, error, error_size);
+	fclose(file);
+	return ok;
+}
+
+static bool copy_proc(const char *source, const char *directory, const char *name, char *error, size_t error_size)
+{
+	char path[512];
+	snprintf(path, sizeof(path), "%s/%s", directory, name);
+	FILE *input = fopen(source, "r");
+	if (!input) return true;
+	bool ok = copy_stream(input, path, 1024 * 1024, error, error_size);
+	fclose(input);
+	return ok;
+}
+
+/* Never put the hotspot passphrase into a bundle that may be shared. */
+static bool copy_wifi_status(const char *source, const char *directory, char *error, size_t error_size)
+{
+	char path[512];
+	snprintf(path, sizeof(path), "%s/odr-wifi-status.txt", directory);
+	FILE *input = fopen(source, "r");
+	if (!input) return true;
+	char lines[6][256];
+	unsigned int count = 0;
+	while (count < 6 && fgets(lines[count], sizeof(lines[count]), input)) {
+		lines[count][strcspn(lines[count], "\r\n")] = 0;
+		if (count == 2) snprintf(lines[count], sizeof(lines[count]), "[redacted]");
+		count++;
+	}
+	fclose(input);
+	int fd = open(path, O_WRONLY | O_CREAT | O_EXCL | O_NOFOLLOW | O_CLOEXEC, 0600);
+	if (fd < 0) return false;
+	char output[1024];
+	size_t used = 0;
+	for (unsigned int i = 0; i < count; i++) {
+		int n = snprintf(output + used, sizeof(output) - used, "%s\n", lines[i]);
+		if (n < 0 || (size_t)n >= sizeof(output) - used) { close(fd); return false; }
+		used += (size_t)n;
+	}
+	bool ok = write(fd, output, used) == (ssize_t)used;
+	if (fsync(fd)) ok = false;
+	if (close(fd)) ok = false;
+	if (!ok) { snprintf(error, error_size, "Cannot write the redacted Wi-Fi state."); unlink(path); }
+	return ok;
+}
+
+static bool capture(const char *output, char *const args[], char *error, size_t error_size)
+{
+	int fd = open(output, O_WRONLY | O_CREAT | O_EXCL | O_NOFOLLOW | O_CLOEXEC, 0600);
+	if (fd < 0) return false;
+	pid_t pid = fork();
+	if (pid < 0) { close(fd); unlink(output); snprintf(error, error_size, "A support command could not be started."); return false; }
+	if (!pid) {
+		if (dup2(fd, STDOUT_FILENO) < 0 || dup2(fd, STDERR_FILENO) < 0) _exit(126);
+		close(fd);
+		execvp(args[0], args);
+		_exit(127);
+	}
+	close(fd);
+	int status;
+	while (waitpid(pid, &status, 0) < 0) if (errno != EINTR) { snprintf(error, error_size, "A support command could not be waited for."); return false; }
+	return true;
+}
+
+static void remove_tree(const char *path)
+{
+	char *remove[] = {"/bin/rm", "-rf", (char *)path, NULL};
+	run(remove, true);
+}
+
+static bool support_create(char id[33], uint64_t *bytes, char sha[65], char *error, size_t error_size)
+{
+	unsigned char random[16];
+	if (getrandom(random, sizeof(random), 0) != sizeof(random)) { snprintf(error, error_size, "Cannot create a support bundle identity."); return false; }
+	for (size_t i = 0; i < sizeof(random); i++) snprintf(id + i * 2, 3, "%02x", random[i]);
+	char old[33], bundle[96], staging[96];
+	if (line("/run/odr/support.ready", old, sizeof(old)) && strlen(old) == 32 && strspn(old, "0123456789abcdef") == 32) {
+		snprintf(bundle, sizeof(bundle), "/run/odr/support-%s.tar.gz", old);
+		unlink(bundle);
+		snprintf(staging, sizeof(staging), "/run/odr/support-%s", old);
+		remove_tree(staging);
+	}
+	unlink("/run/odr/support.ready");
+	snprintf(staging, sizeof(staging), "/run/odr/support-%s", id);
+	snprintf(bundle, sizeof(bundle), "/run/odr/support-%s.tar.gz", id);
+	remove_tree(staging);
+	if (mkdir(staging, 0700)) { snprintf(error, error_size, "Cannot prepare the support bundle."); return false; }
+	bool ok = true;
+	char manifest[512], path[512], model[64] = "unknown", profile[32] = "unknown";
+	line("/run/odr/model", model, sizeof(model));
+	line("/run/odr/boot-profile", profile, sizeof(profile));
+	struct utsname system;
+	if (uname(&system)) memset(&system, 0, sizeof(system));
+	snprintf(manifest, sizeof(manifest),
+	         "ODR support bundle\nVersion: %s\nModel: %s\nProfile: %s\nKernel: %s %s %s\nBuilt: %s\n",
+	         ODR_VERSION, model, profile, system.sysname, system.release, system.machine, __DATE__);
+	snprintf(path, sizeof(path), "%s/manifest.txt", staging);
+	int fd = open(path, O_WRONLY | O_CREAT | O_EXCL | O_NOFOLLOW | O_CLOEXEC, 0600);
+	if (fd < 0) ok = false;
+	else {
+		bool written = write(fd, manifest, strlen(manifest)) == (ssize_t)strlen(manifest);
+		if (fsync(fd)) written = false;
+		if (close(fd)) written = false;
+		ok = written;
+	}
+	if (!ok) { snprintf(error, error_size, "Cannot write the support manifest."); remove_tree(staging); return false; }
+	const struct { const char *source, *name; bool proc; } files[] = {
+		{"/proc/version", "proc-version.txt", true}, {"/proc/cmdline", "proc-cmdline.txt", true},
+		{"/proc/meminfo", "proc-meminfo.txt", true}, {"/proc/cpuinfo", "proc-cpuinfo.txt", true},
+		{"/proc/mounts", "proc-mounts.txt", true}, {"/proc/modules", "proc-modules.txt", true},
+		{"/proc/uptime", "proc-uptime.txt", true}, {"/proc/net/route", "proc-route.txt", true},
+		{"/proc/net/dev", "proc-net-dev.txt", true}, {"/run/odr/boot-profile", "odr-boot-profile.txt", false},
+		{"/run/odr/wifi-scan", "odr-wifi-scan.txt", false}, {"/data/bootconfig.txt", "bootconfig.txt", false},
+		{"/run/odr/wifi-mode", "odr-wifi-mode.txt", false}, {"/run/odr/link-mode", "odr-link-mode.txt", false},
+		{"/run/odr/link-fallback", "odr-link-fallback.txt", false}, {"/run/odr/model", "odr-model.txt", false},
+		{"/run/odr/sd-model", "odr-sd-model.txt", false}, {"/etc/odr-access", "etc-odr-access.txt", false},
+		{"/etc/resolv.conf", "etc-resolv.conf.txt", false}, {"/run/odr-boot.log", "log-boot.txt", false},
+		{"/run/odr-network.log", "log-network.txt", false}, {"/run/odr-wifi.log", "log-wifi.txt", false},
+		{"/run/odr-inputs.log", "log-inputs.txt", false}, {"/run/odr-ui.log", "log-ui.txt", false},
+		{"/run/odr-slot.log", "log-slot.txt", false}, {"/run/lighttpd-error.log", "log-lighttpd.txt", false},
+		{"/run/messages", "log-messages.txt", false},
+	};
+	for (size_t i = 0; i < sizeof(files) / sizeof(files[0]) && ok; i++)
+		ok = files[i].proc ? copy_proc(files[i].source, staging, files[i].name, error, error_size)
+		                   : copy_regular(files[i].source, staging, files[i].name, error, error_size);
+	if (ok) ok = copy_wifi_status("/run/odr/wifi-status", staging, error, error_size);
+	char output[512];
+	snprintf(output, sizeof(output), "%s/network-addresses.txt", staging);
+	char *addresses[] = {"ip", "-4", "addr", "show", NULL};
+	if (ok) ok = capture(output, addresses, error, error_size);
+	snprintf(output, sizeof(output), "%s/network-routes.txt", staging);
+	char *routes[] = {"ip", "route", "show", NULL};
+	if (ok) ok = capture(output, routes, error, error_size);
+	snprintf(output, sizeof(output), "%s/kernel-messages.txt", staging);
+	char *messages[] = {"dmesg", NULL};
+	if (ok) ok = capture(output, messages, error, error_size);
+	if (!ok) { remove_tree(staging); return false; }
+	char *tar[] = {"/bin/tar", "-czf", bundle, "-C", staging, ".", NULL};
+	if (run(tar, true)) { snprintf(error, error_size, "Cannot create the support archive."); remove_tree(staging); return false; }
+	remove_tree(staging);
+	int file = open(bundle, O_RDONLY | O_NOFOLLOW | O_CLOEXEC);
+	struct stat st;
+	ok = file >= 0 && !fstat(file, &st) && S_ISREG(st.st_mode) && st.st_size > 0 && odr_sha256_fd(file, 0, (uint64_t)st.st_size, sha);
+	if (file >= 0) close(file);
+	if (!ok) { snprintf(error, error_size, "The support archive could not be verified."); return false; }
+	*bytes = (uint64_t)st.st_size;
+	FILE *ready = fopen("/run/odr/support.ready", "w");
+	bool kept = ready && fprintf(ready, "%s\n", id) > 0;
+	if (ready && fclose(ready)) kept = false;
+	if (!kept) { unlink("/run/odr/support.ready"); snprintf(error, error_size, "Cannot retain the support archive."); return false; }
+	return true;
+}
+
+static void support_response(void)
+{
+	char id[33], sha[65], message[256] = "Cannot create a support bundle.";
+	uint64_t bytes = 0;
+	if (!support_create(id, &bytes, sha, message, sizeof(message))) { error("500 Internal Server Error", message); return; }
+	header("200 OK"); fputs("{\"support\":{\"id\":", stdout); json(id);
+	printf(",\"bytes\":%llu,\"sha256\":", (unsigned long long)bytes); json(sha);
+	puts("}}");
+}
+
+static void menu_response(void)
+{
+	char data[65537];
+	size_t length;
+	if (!read_file("/data/bootconfig.txt", data, sizeof(data), &length, true)) { error("404 Not Found", "No internal boot menu snapshot is available"); return; }
+	header("200 OK"); fputs("{\"text\":", stdout); json(data); puts("}");
+}
+
+static int support_file(const char *query)
+{
+	char id[33], current[33];
+	if (!field(query, "id", id, sizeof(id)) || strlen(id) != 32 || strspn(id, "0123456789abcdef") != 32 ||
+	    !line("/run/odr/support.ready", current, sizeof(current)) || strcmp(id, current)) {
+		error("404 Not Found", "No support bundle is available for this request"); return 0;
+	}
+	char path[96];
+	snprintf(path, sizeof(path), "/run/odr/support-%s.tar.gz", id);
+	int fd = open(path, O_RDONLY | O_NOFOLLOW | O_CLOEXEC);
+	struct stat st;
+	if (fd < 0 || fstat(fd, &st) || !S_ISREG(st.st_mode) || st.st_size <= 0) {
+		if (fd >= 0) close(fd);
+		error("404 Not Found", "The support bundle is no longer available"); return 0;
+	}
+	char name[64];
+	snprintf(name, sizeof(name), "odr-support-%s.tar.gz", id);
+	printf("Status: 200 OK\r\nContent-Type: application/gzip\r\nContent-Length: %llu\r\nContent-Disposition: attachment; filename=\"%s\"\r\nCache-Control: no-store\r\nX-Content-Type-Options: nosniff\r\n\r\n",
+	       (unsigned long long)st.st_size, name);
+	char buffer[65536];
+	for (;;) {
+		ssize_t n = read(fd, buffer, sizeof(buffer));
+		if (n < 0 && errno == EINTR) continue;
+		if (n <= 0) break;
+		if (fwrite(buffer, 1, (size_t)n, stdout) != (size_t)n) break;
+	}
+	close(fd);
+	return 0;
+}
+
+static int screenshot_response(void)
+{
+	char path[] = "/run/odr/screenshot-XXXXXX";
+	int temporary = mkstemp(path);
+	if (temporary < 0) return error("503 Service Unavailable", "Cannot prepare a framebuffer snapshot");
+	close(temporary);
+	unlink(path);
+	char *args[] = {"/usr/sbin/odr-screenshot", path, NULL};
+	if (run(args, true)) { unlink(path); return error("503 Service Unavailable", "The TV framebuffer is not available"); }
+	int fd = open(path, O_RDONLY | O_NOFOLLOW | O_CLOEXEC);
+	struct stat st;
+	if (fd < 0 || fstat(fd, &st) || !S_ISREG(st.st_mode) || st.st_size <= 0) {
+		if (fd >= 0) close(fd);
+		unlink(path);
+		return error("503 Service Unavailable", "The TV snapshot could not be read");
+	}
+	printf("Status: 200 OK\r\nContent-Type: image/bmp\r\nContent-Length: %llu\r\nCache-Control: no-store\r\nX-Content-Type-Options: nosniff\r\n\r\n", (unsigned long long)st.st_size);
+	char buffer[65536];
+	for (;;) {
+		ssize_t n = read(fd, buffer, sizeof(buffer));
+		if (n < 0 && errno == EINTR) continue;
+		if (n <= 0) break;
+		if (fwrite(buffer, 1, (size_t)n, stdout) != (size_t)n) break;
+	}
+	close(fd);
+	unlink(path);
+	return 0;
+}
+
+static int remote_send(const char *target)
+{
+	const char *allowed[] = {"up", "down", "left", "right", "ok", "back", "info"};
+	bool valid = false;
+	for (size_t i = 0; i < sizeof(allowed) / sizeof(allowed[0]); i++) if (!strcmp(target, allowed[i])) valid = true;
+	if (!valid) { puts("Select a supported remote button."); return 1; }
+	FILE *file = fopen("/run/odr/remote-request.next", "w");
+	if (!file) { puts("The TV interface is not running."); return 1; }
+	bool ok = fprintf(file, "%s\n", target) > 0;
+	if (fclose(file) || !ok) { unlink("/run/odr/remote-request.next"); puts("Cannot send the remote button."); return 1; }
+	if (rename("/run/odr/remote-request.next", "/run/odr/remote-request")) { puts("Cannot send the remote button."); return 1; }
+	printf("Remote button '%s' sent to the TV.\n", target);
+	return 0;
+}
+
+static int network_test(const char *target)
+{
+	if (!strcmp(target, "gateway")) {
+		FILE *file = fopen("/proc/net/route", "r");
+		char row[512], gateway[INET_ADDRSTRLEN] = "";
+		if (file) {
+			if (!fgets(row, sizeof(row), file)) { fclose(file); file = NULL; }
+		}
+		while (file && fgets(row, sizeof(row), file)) {
+			char interface[32]; unsigned long destination, address, flags;
+			if (sscanf(row, "%31s %lx %lx %lx", interface, &destination, &address, &flags) == 4 && !destination) {
+				struct in_addr value = {.s_addr = (uint32_t)address};
+				if (inet_ntop(AF_INET, &value, gateway, sizeof(gateway))) break;
+			}
+		}
+		if (file) fclose(file);
+		if (!gateway[0]) { puts("No IPv4 default gateway is available."); return 1; }
+		printf("Default gateway: %s\n", gateway);
+		char command[160];
+		snprintf(command, sizeof(command), "ping -c 3 -W 2 -q %s", gateway);
+		char *args[] = {"/bin/sh", "-c", command, NULL};
+		int result = run(args, false);
+		puts(result ? "Gateway did not answer. Check the Ethernet link or Wi-Fi association." : "Gateway answered.");
+		return result ? 1 : 0;
+	}
+	if (!strcmp(target, "internet")) {
+		puts("Testing DNS, TLS and Internet access through https://raw.githubusercontent.com/ ...");
+		char *args[] = {"/usr/bin/curl", "-fsS", "--max-time", "15", "-o", "/dev/null", "-w", "HTTP %{http_code} in %{time_total}s\n", "https://raw.githubusercontent.com/oe-alliance/bootmenu/master/README.md", NULL};
+		int result = run(args, false);
+		puts(result ? "Internet test failed. The hotspot has no uplink; connect the receiver to home Wi-Fi first." : "Internet test passed.");
+		return result ? 1 : 0;
+	}
+	puts("Select a supported network test.");
+	return 1;
+}
+
 
 static bool token(char value[65])
 {
@@ -226,7 +712,10 @@ static void overview(void)
 	const char *bootloader=ready && known?firmware_state(model,fp,&bootloader_current,&bootloader_supported,bootloader_sha256,&fw_blocker):fw_blocker;
 	migration=migration && !fw_blocker;
 	bool reverse=ready && known && state.sd_recovery && state.sd_layout==RESCUE_LAYOUT_GPT && odr_service_active(NULL);
-	printf(",\"capabilities\":{\"boot\":%s,\"sd\":%s,\"upload\":%s,\"ota\":%s,\"flash\":%s,\"firmware\":%s,\"backup\":%s,\"migration\":%s,\"legacyRestore\":%s},\"uploadLimit\":%llu,",enabled,enabled,enabled,enabled,flash?"true":"false",enabled,gpt?"true":"false",migration?"true":"false",reverse?"true":"false",(unsigned long long)odr_image_limit());
+	bool menu_editable=ready && known && !state.sd_recovery && state.info.layout==RESCUE_LAYOUT_GPT;
+	bool screenshot=ready && !access("/dev/fb0",R_OK);
+	bool remote=ready && !access("/run/odr",W_OK);
+	printf(",\"capabilities\":{\"boot\":%s,\"sd\":%s,\"upload\":%s,\"ota\":%s,\"flash\":%s,\"firmware\":%s,\"backup\":%s,\"migration\":%s,\"legacyRestore\":%s,\"support\":%s,\"screenshot\":%s,\"remote\":%s,\"networkTest\":%s,\"menuEdit\":%s},\"uploadLimit\":%llu,",enabled,enabled,enabled,enabled,flash?"true":"false",enabled,gpt?"true":"false",migration?"true":"false",reverse?"true":"false",enabled,screenshot?"true":"false",remote?"true":"false",enabled,menu_editable?"true":"false",(unsigned long long)odr_image_limit());
 	fputs("\"firmware\":{\"bootloader\":", stdout); json(bootloader);
 	printf(",\"bootloaderCurrent\":%s",bootloader_current?"true":"false");
 	printf(",\"bootloaderSupported\":%s",bootloader_supported?"true":"false");
@@ -241,7 +730,11 @@ static void overview(void)
 	fputs(",\"address\":",stdout);json(state.wifi.address);
 	fputs(",\"message\":",stdout);json(state.wifi.message);
 	fputs(",\"mode\":",stdout);json(state.wifi.mode);
-	printf("},\"migration\":{\"maxSlots\":%u,\"firmwareBlocker\":",migration?5U:0U);json(fw_blocker?fw_blocker:"");
+	fputs("},\"wifiScan\":",stdout);wifi_scan_json();
+	fputs(",\"health\":",stdout);health_json();
+	struct menu_info menu;menu_read(&menu);
+	fputs(",\"bootMenu\":",stdout);menu_json(&menu,menu_editable);
+	printf(",\"migration\":{\"maxSlots\":%u,\"firmwareBlocker\":",migration?5U:0U);json(fw_blocker?fw_blocker:"");
 	fputs("},\"sd\":{\"present\":false},\"hardware\":{\"network\":",stdout); networks();
 	fputs(",\"storage\":", stdout); storage();
 	fputs(",\"identity\":",stdout);device_identity();
@@ -322,6 +815,37 @@ static bool field_text(const char *body, const char *key, char *out, size_t size
 					value += 2;
 				}
 				if (character < 0x20 || character > 0x7e || length + 1 >= size) return false;
+				out[length++] = (char)character;
+			}
+			out[length] = 0; found = true;
+		}
+		p = *end ? end + 1 : end;
+	}
+	return found;
+}
+
+/* A boot menu is a small line-oriented text document. Newlines are the only
+ * control characters accepted; the validator in odr-menu-edit decides what
+ * the U-Boot configuration may contain. */
+static bool field_menu(const char *body, const char *key, char *out, size_t size)
+{
+	bool found = false; size_t key_length = strlen(key);
+	for (const char *p = body; *p; ) {
+		const char *end = strchr(p, '&'); if (!end) end = p + strlen(p);
+		if ((size_t)(end - p) > key_length && !memcmp(p, key, key_length) && p[key_length] == '=') {
+			if (found) return false;
+			size_t length = 0;
+			for (const char *value = p + key_length + 1; value < end; value++) {
+				unsigned char character = (unsigned char)*value;
+				if (character == '+') character = ' ';
+				else if (character == '%') {
+					if (end - value < 3) return false;
+					int high = hex_digit(value[1]), low = hex_digit(value[2]);
+					if (high < 0 || low < 0) return false;
+					character = (unsigned char)(high * 16 + low);
+					value += 2;
+				}
+				if ((character < 0x20 && character != '\n') || character > 0x7e || length + 1 >= size) return false;
 				out[length++] = (char)character;
 			}
 			out[length] = 0; found = true;
@@ -646,7 +1170,23 @@ static int wifi_apply(const char *target)
 static void worker(const char *action, const char *target, const char *cid, const char *kind)
 {
 	int result = 1;
-	if (!strcmp(action, "wifi")) {
+	if (!strcmp(action, "remote")) {
+		result = remote_send(target);
+	} else if (!strcmp(action, "network-test")) {
+		result = network_test(target);
+	} else if (!strcmp(action, "menu-save")) {
+		const char *path = "/run/odr/menu-edit.input";
+		int fd = open(path, O_WRONLY | O_CREAT | O_TRUNC | O_NOFOLLOW | O_CLOEXEC, 0600);
+		size_t length = strlen(menu_text);
+		bool written = fd >= 0 && write(fd, menu_text, length) == (ssize_t)length;
+		if (fd >= 0 && close(fd)) written = false;
+		if (!written) { puts("Cannot stage the edited boot menu."); }
+		else {
+			char *args[] = {"/usr/sbin/odr-menu-edit", "--apply", (char *)cid, (char *)path, NULL};
+			result = run(args, false);
+		}
+		unlink(path);
+	} else if (!strcmp(action, "wifi")) {
 		result = wifi_apply(target);
 	} else if (!strcmp(action, "network")) {
 		puts("Applying Ethernet settings. The connection may briefly drop..."); sleep(2);
@@ -812,6 +1352,10 @@ int main(void)
 		if (!strcmp(action, "image")) { image_response(); return 0; }
 		if (!strcmp(action, "firmware-catalog") || !strcmp(action,"rescue-catalog")) { firmware_response(!strcmp(action,"rescue-catalog")); return 0; }
 		if (!strcmp(action, "firmware-ready")) { firmware_ready_response(); return 0; }
+		if (!strcmp(action, "support")) { support_response(); return 0; }
+		if (!strcmp(action, "support-file")) { support_file(query); return 0; }
+		if (!strcmp(action, "menu")) { menu_response(); return 0; }
+		if (!strcmp(action, "screenshot")) return screenshot_response();
 		if (!strcmp(action, "backup-file")) { backup_file(query); return 0; }
 		return error("405 Method Not Allowed", "This action requires confirmation");
 	}
@@ -819,7 +1363,7 @@ int main(void)
 	char csrf[65]; const char *received = getenv("HTTP_X_ODR_TOKEN"), *type = getenv("CONTENT_TYPE"), *length = getenv("CONTENT_LENGTH");
 	if (!standalone() || !token(csrf) || !received || strcmp(received, csrf)) return error("403 Forbidden", "The rescue session is invalid. Reload this page.");
 	if (!type || !length || !*length || strlen(length)>12 || strspn(length, "0123456789") != strlen(length)) return error("400 Bad Request", "Invalid request format");
-	unsigned long long count=strtoull(length,NULL,10);char body[1025];bool upload=!strcmp(action,"upload");
+	unsigned long long count=strtoull(length,NULL,10);char body[65537];bool upload=!strcmp(action,"upload");
 	char target[64]="",cid[64]="",kind[32]="",confirmed[16];
 	if(upload) {
 		if(strcmp(type,"application/octet-stream") || !count || count>768ULL*1024*1024)return error("413 Content Too Large","Unsupported upload type or size");
@@ -836,7 +1380,10 @@ int main(void)
 		}
 		bool menu=!strcmp(action,"menu-preview") || !strcmp(action,"menu-repair");
 		if(menu && (strcmp(target,"mmcblk0") || !field(body,"cid",cid,sizeof(cid)) || strlen(cid)!=32 || strspn(cid,"0123456789abcdef")!=32))return error("400 Bad Request","Select the internal GPT device");
-		if(!menu && !system && strcmp(action,"slot-image") && strcmp(action,"boot") && strcmp(action,"sd") && strcmp(action,"download") && strcmp(action,"flash") && strcmp(action,"firmware-download") && strcmp(action,"firmware-update") && strcmp(action,"rescue-download") && strcmp(action,"rescue-update") && strcmp(action,"backup") && strcmp(action,"network") && strcmp(action,"wifi") && strcmp(action,"migrate") && strcmp(action,"legacy-check") && strcmp(action,"restore-legacy"))return error("400 Bad Request","Unknown action");
+		bool menu_edit=!strcmp(action,"menu-save");
+		if(menu_edit && (strcmp(target,"mmcblk0") || !field(body,"cid",cid,sizeof(cid)) || strlen(cid)!=32 || strspn(cid,"0123456789abcdef")!=32))return error("400 Bad Request","Select the internal GPT device");
+		if(menu_edit && (!field_menu(body,"text",menu_text,sizeof(menu_text)) || !menu_text[0]))return error("400 Bad Request","Enter a boot menu to save");
+		if(!menu && !menu_edit && !system && strcmp(action,"slot-image") && strcmp(action,"boot") && strcmp(action,"sd") && strcmp(action,"download") && strcmp(action,"flash") && strcmp(action,"firmware-download") && strcmp(action,"firmware-update") && strcmp(action,"rescue-download") && strcmp(action,"rescue-update") && strcmp(action,"backup") && strcmp(action,"network") && strcmp(action,"wifi") && strcmp(action,"migrate") && strcmp(action,"legacy-check") && strcmp(action,"restore-legacy") && strcmp(action,"remote") && strcmp(action,"network-test"))return error("400 Bad Request","Unknown action");
 		if(!strcmp(action,"legacy-check") || !strcmp(action,"restore-legacy")){
 			char checked[64],erase[16];
 			if(strcmp(target,"mmcblk0") || !field(body,"cid",cid,sizeof(cid)) || !odr_service_active(cid))return error("403 Forbidden","Service mode is not active for this Recovery SD and receiver");
@@ -867,6 +1414,11 @@ int main(void)
 			   !field_text(body,"psk",wifi_psk,sizeof(wifi_psk)) || !wifi_ssid[0] || strlen(wifi_psk)<8))
 				return error("400 Bad Request","Enter the network name (1-32 characters) and password (8-63 characters)");
 		}
+		if(!strcmp(action,"remote") && strcmp(target,"up") && strcmp(target,"down") && strcmp(target,"left") &&
+		   strcmp(target,"right") && strcmp(target,"ok") && strcmp(target,"back") && strcmp(target,"info"))
+			return error("400 Bad Request","Select a supported remote button");
+		if(!strcmp(action,"network-test") && strcmp(target,"gateway") && strcmp(target,"internet"))
+			return error("400 Bad Request","Select a supported network test");
 		if(!strcmp(action,"sd") && (!field(body,"cid",cid,sizeof(cid)) || !field(body,"kind",kind,sizeof(kind)) || (strcmp(kind,"recovery") && strcmp(kind,"recovery-online"))))return error("400 Bad Request","Select a recovery card type and card identity");
 		if(!strcmp(action,"flash") && (!field(body,"cid",cid,sizeof(cid)) || !field(body,"image",kind,sizeof(kind))))return error("400 Bad Request","Select a checked image and receiver storage identity");
 		if((!strcmp(action,"firmware-update") || !strcmp(action,"rescue-update")) && (!field(body,"cid",cid,sizeof(cid)) || strlen(cid)!=32 || strspn(cid,"0123456789abcdef")!=32))return error("400 Bad Request","Confirm receiver storage identity");

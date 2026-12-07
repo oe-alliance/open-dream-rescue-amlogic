@@ -1,7 +1,7 @@
 #!/bin/sh
 printf 'Content-Type: text/plain; charset=utf-8\r\nCache-Control: no-store\r\nX-Content-Type-Options: nosniff\r\n\r\n'
 [ "${REQUEST_METHOD:-GET}" = GET ] || exit 0
-echo 'ODR 1.1 live diagnostics (read-only)'
+echo 'ODR 1.2 live diagnostics (read-only)'
 uname -a
 cat /proc/cmdline
 cat /proc/mounts

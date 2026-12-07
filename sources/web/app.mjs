@@ -1,6 +1,7 @@
 import {orderedSlots, requireSlot, flashPlan, storageLabel, storageCheckText, legacyTarget, recoveryWifi, wifiCredentials} from './model.mjs';
 import {demoDevice, demoCatalog, demoImage} from './demo.mjs';
 import {progressView, terminalText} from './progress.mjs';
+import qrcode from './qrcode.mjs';
 
 const main = document.querySelector('main');
 const demo = new URLSearchParams(location.search).get('demo') === '1';
@@ -18,15 +19,76 @@ let firmwareCatalog = null;
 let firmwareError = null;
 let pendingFirmware = null;
 let rescueOffer = null, rescueError = null;
+let menuDraft = null;
+let screenshotNonce = Date.now();
 const escape = value => String(value ?? '').replace(/[&<>"']/g, char => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[char]));
 const disabled = value => value ? ' disabled title="Currently unavailable"' : '';
 const capable = action => demo || device?.capabilities?.[action] === true;
 const bytes = value => Number.isFinite(value) ? `${(value / 1073741824).toFixed(2)} GiB` : 'Unknown';
+const shortBytes = value => {
+  if (!Number.isFinite(value) || value < 0) return 'Unknown';
+  if (value >= 1073741824) return `${(value / 1073741824).toFixed(2)} GiB`;
+  if (value >= 1048576) return `${(value / 1048576).toFixed(1)} MiB`;
+  return `${Math.max(0, Math.round(value / 1024))} KiB`;
+};
+const uptimeText = seconds => {
+  if (!Number.isFinite(seconds) || seconds < 0) return 'Unknown';
+  const days = Math.floor(seconds / 86400), hours = Math.floor(seconds % 86400 / 3600), minutes = Math.floor(seconds % 3600 / 60);
+  return days ? `${days}d ${String(hours).padStart(2, '0')}:${String(minutes).padStart(2, '0')}` : `${String(hours).padStart(2, '0')}:${String(minutes).padStart(2, '0')}`;
+};
+const wifiQrText = (ssid, password) => `WIFI:T:WPA;S:${String(ssid).replace(/([\\;,:"])/g, '\\$1')};P:${String(password).replace(/([\\;,:"])/g, '\\$1')};;`;
+function qrMarkup(value, label) {
+  try {
+    const qr = qrcode(0, 'M');
+    qr.addData(value);
+    qr.make();
+    return `<div class="qr" role="img" aria-label="${escape(label)}">${qr.createSvgTag({cellSize:3, margin:2})}</div>`;
+  } catch (error) { return ''; }
+}
+const copyButton = (value, label) => `<button type="button" class="secondary copy-button" data-copy="${escape(value)}" aria-label="${escape(label)}">Copy</button>`;
+async function copyText(value) {
+  try {
+    await navigator.clipboard.writeText(value);
+  } catch (error) {
+    const area = document.createElement('textarea');
+    area.value = value; area.setAttribute('readonly', ''); area.style.position = 'fixed'; area.style.opacity = '0';
+    document.body.appendChild(area); area.select();
+    const copied = document.execCommand && document.execCommand('copy');
+    area.remove();
+    if (!copied) throw new Error('Copy is not available in this browser.');
+  }
+}
+function healthCard(showLink = true) {
+  const health = device.health || {};
+  const memory = device.hardware?.memory;
+  const root = health.root;
+  const menu = device.bootMenu;
+  const load = Array.isArray(health.load) ? health.load : [];
+  const issues = [];
+  if (root && Number.isFinite(root.availableBytes) && root.availableBytes < 32 * 1048576) issues.push('Low rescue memory');
+  if (menu?.available && menu.valid === false) issues.push('Boot menu needs attention');
+  const state = issues.length ? 'warn' : 'ok';
+  return `<section class="card panel health-card"><div class="card-head"><h2>System health</h2><span class="tag ${state === 'warn' ? 'warn' : 'ok'}">${state === 'warn' ? 'Attention' : 'Nominal'}</span></div>
+    <div class="health-row"><span>Uptime</span><strong>${uptimeText(health.uptimeSeconds)}</strong></div>
+    <div class="health-row"><span>Load</span><strong>${load.length ? load.map(value => Number(value).toFixed(2)).join(' · ') : 'Unknown'}</strong></div>
+    <div class="health-row"><span>Memory</span><strong>${memory ? `${shortBytes(memory.totalBytes - memory.availableBytes)} / ${shortBytes(memory.totalBytes)}` : 'Unknown'}</strong></div>
+    <div class="health-row"><span>Rescue RAM free</span><strong>${root ? shortBytes(root.availableBytes) : 'Unknown'}</strong></div>
+    ${Number.isFinite(health.temperatureC) ? `<div class="health-row"><span>Temperature</span><strong>${health.temperatureC.toFixed(1)} °C</strong></div>` : ''}
+    <div class="health-row"><span>Boot menu</span><strong>${menu?.available ? menu.valid ? `${menu.count} entries · ${menu.timeout}s` : 'Invalid' : 'Not available'}</strong></div>
+    ${issues.length ? `<p class="warning small">${issues.map(escape).join(' · ')}</p>` : ''}
+    ${showLink ? '<div class="actions"><a class="button secondary" href="#health">Open system</a></div>' : ''}</section>`;
+}
+function networkTestCard() {
+  if (!capable('networkTest')) return '';
+  return `<section class="card panel"><h2>Network tests</h2><p class="muted small">Check the local gateway and the full DNS/HTTPS path. The hotspot has no Internet uplink.</p><div class="actions"><button class="secondary" data-action="network-test" data-target="gateway"${disabled(demo)}>Test gateway</button><button class="secondary" data-action="network-test" data-target="internet"${disabled(demo)}>Test Internet</button></div></section>`;
+}
 const back = () => '<a class="back" href="#home">← Back to overview</a>';
 function notify(message) {
   clearTimeout(noticeTimer);
-  document.querySelector('#notice').textContent = message;
-  noticeTimer = setTimeout(() => { document.querySelector('#notice').textContent = ''; }, 7000);
+  const notice = document.querySelector('#notice');
+  if (!notice) return;
+  notice.textContent = message;
+  noticeTimer = setTimeout(() => { notice.textContent = ''; }, 7000);
 }
 function intro(kicker, title, copy) {
   return `<div class="intro"><span class="eyebrow">${kicker}</span><h1>${title}</h1><p class="muted">${copy}</p></div>`;
@@ -37,13 +99,17 @@ function wifiCard() {
   const labels = {starting:'Starting...', ready:'Ready', unavailable:'Unavailable', failed:'Could not start'};
   const refresh = '<button type="button" class="secondary" data-action="refresh">Refresh network status</button>';
   if (wifi.ready && wifi.mode === 'sta') {
-    return `<section class="card panel recovery-wifi"><h2>Home Wi-Fi</h2><div class="row"><strong>Status</strong><span>Connected</span></div><div class="row"><strong>Network</strong><span class="wifi-value">${escape(wifi.ssid)}</span></div><div class="row"><strong>Web address</strong><span><a href="http://${escape(wifi.address)}/">http://${escape(wifi.address)}/</a></span></div><p class="hint">This rescue interface is reachable by every device on your home network. Telnet and FTP are disabled in this mode.</p><div class="actions"><button class="secondary" data-action="wifi-ap">Use ODR hotspot</button><button class="secondary" data-action="wifi-forget">Forget network</button></div><p class="small muted">Returning to the hotspot closes this page. Reconnect to the ODR Wi-Fi shown on your TV.</p></section>`;
+    const url = `http://${wifi.address}/`;
+    return `<section class="card panel recovery-wifi"><h2>Home Wi-Fi</h2><div class="row"><strong>Status</strong><span>Connected</span></div><div class="row"><strong>Network</strong><span class="wifi-value">${escape(wifi.ssid)}</span></div><div class="row"><strong>Web address</strong><span><a href="${escape(url)}">${escape(url)}</a>${copyButton(url, 'Copy the rescue address')}</span></div><div class="wifi-share">${qrMarkup(url, 'QR code for the rescue address')}<p class="small muted">Scan to open this rescue console from another device on the home network.</p></div><p class="hint">This rescue interface is reachable by every device on your home network. Telnet and FTP are disabled in this mode.</p><div class="actions"><button class="secondary" data-action="wifi-ap">Use ODR hotspot</button><button class="secondary" data-action="wifi-forget">Forget network</button></div><p class="small muted">Returning to the hotspot closes this page. Reconnect to the ODR Wi-Fi shown on your TV.</p></section>`;
   }
   if (wifi.mode === 'setup') {
-    return `<section class="card panel recovery-wifi"><h2>Recovery Wi-Fi</h2><p>Wi-Fi setup is running on the TV. Choose your home network and enter its password with the remote; the TV shows the web address once the connection is ready.</p><p class="small muted">${escape(wifi.message || 'Waiting for a network.')}</p><div class="actions"><button class="secondary" data-action="wifi-ap"${disabled(demo || device.readOnly)}>Start ODR hotspot</button>${refresh}</div></section>`;
+    const scan = Array.isArray(device.wifiScan) ? device.wifiScan.filter(item => item && typeof item.ssid === 'string').slice(0, 12) : [];
+    const scanList = scan.length ? `<div class="scan-list">${scan.map(item => `<div class="scan-row"><span class="signal" aria-label="${Number(item.signal) + 120} percent signal">${Number(item.signal) > -60 ? '▮▮▮' : Number(item.signal) > -75 ? '▮▮▯' : '▮▯▯'}</span><strong>${escape(item.ssid)}</strong><small>${escape(item.security || 'open')}${item.supported ? '' : ' · not WPA2'}</small></div>`).join('')}</div>` : '';
+    return `<section class="card panel recovery-wifi"><h2>Recovery Wi-Fi</h2><p>Wi-Fi setup is running on the TV. Choose your home network and enter its password with the remote; the TV shows the web address once the connection is ready.</p><p class="small muted">${escape(wifi.message || 'Waiting for a network.')}</p>${scanList}<div class="actions"><button class="secondary" data-action="wifi-ap"${disabled(demo || device.readOnly)}>Start ODR hotspot</button>${refresh}</div></section>`;
   }
   if (wifi.ready) {
-    return `<section class="card panel recovery-wifi"><h2>Recovery Wi-Fi</h2><div class="row"><strong>Status</strong><span>Ready</span></div><p>Connect your phone or computer to this network, then open the address below.</p><div class="row"><strong>SSID</strong><span class="wifi-value">${escape(wifi.ssid)}</span></div><div class="row"><strong>Password</strong><span class="wifi-value">${escape(wifi.password)}</span></div><div class="row"><strong>Web address</strong><span><a href="http://${escape(wifi.address)}/">http://${escape(wifi.address)}/</a></span></div><p class="hint">This hotspot gives local access to ODR and has no Internet connection. Connect the receiver to your home Wi-Fi below for online image downloads.</p><p class="small muted">If your phone reports no Internet connection, choose to stay connected. The hotspot password may change after restarting ODR.</p>${refresh}</section>
+    const url = `http://${wifi.address}/`;
+    return `<section class="card panel recovery-wifi"><h2>Recovery Wi-Fi</h2><div class="row"><strong>Status</strong><span>Ready</span></div><p>Connect your phone or computer to this network, then open the address below.</p><div class="row"><strong>SSID</strong><span class="wifi-value">${escape(wifi.ssid)}${copyButton(wifi.ssid, 'Copy the hotspot name')}</span></div><div class="row"><strong>Password</strong><span class="wifi-value">${escape(wifi.password)}${copyButton(wifi.password, 'Copy the hotspot password')}</span></div><div class="row"><strong>Web address</strong><span><a href="${escape(url)}">${escape(url)}</a>${copyButton(url, 'Copy the hotspot address')}</span></div><div class="wifi-share">${qrMarkup(wifiQrText(wifi.ssid, wifi.password), 'QR code with the hotspot Wi-Fi details')}<p class="small muted">Scan to join the hotspot and open the rescue console.</p></div><p class="hint">This hotspot gives local access to ODR and has no Internet connection. Connect the receiver to your home Wi-Fi below for online image downloads.</p><p class="small muted">If your phone reports no Internet connection, choose to stay connected. The hotspot password may change after restarting ODR.</p>${refresh}</section>
       <section class="card panel recovery-wifi"><h2>Home Wi-Fi</h2><p>Leave the hotspot and join your router instead. The receiver then has Internet access for image downloads.</p><form id="wifi-form"><label class="form-row">Network name<input name="ssid" maxlength="32" autocomplete="off" required></label><label class="form-row">Password<input name="psk" type="password" maxlength="63" minlength="8" autocomplete="off" required></label><p class="warning">The hotspot stops while ODR connects, so this page disconnects. Find the new address on your TV. Telnet and FTP are disabled on the home network.</p><div class="actions"><button${disabled(demo || device.readOnly)}>Connect to home Wi-Fi</button>${refresh}</div></form></section>`;
   }
   return `<section class="card panel recovery-wifi"><h2>Recovery Wi-Fi</h2><div class="row"><strong>Status</strong><span>${labels[wifi.state] || 'Unavailable'}</span></div><p class="muted">${escape(wifi.message || 'Recovery Wi-Fi is not ready.')}</p><div class="actions"><button class="secondary" data-action="wifi-ap"${disabled(demo || device.readOnly)}>Start ODR hotspot</button>${refresh}</div></section>`;
@@ -68,7 +134,7 @@ function home() {
         <div class="grid"><article class="card task featured"><span class="icon" aria-hidden="true">↗</span><h2>Start a slot</h2><p>Boot an image already installed on your box.</p><button data-action="show-slots">Choose image</button></article><article class="card task"><span class="icon" aria-hidden="true">↑</span><h2>Upload an image</h2><p>Transfer an image file from your computer to the box.</p><button class="secondary" data-action="upload"${disabled(!capable('upload'))}>Choose file</button></article><article class="card task"><span class="icon" aria-hidden="true">↓</span><h2>Download an image</h2><p>Download and install an image from the online catalogue.</p><button class="secondary" data-action="download"${disabled(!capable('ota'))}>Browse images</button></article></div>
         <section id="installed"><div class="section-head"><h2>Installed images</h2><span class="tag neutral">${orderedSlots(device.slots).length} Slots</span></div>${slotCards('boot')}</section>
       </div>
-      <aside class="workspace-rail"><div id="rail-status"></div>${hardware()}</aside>
+      <aside class="workspace-rail"><div id="rail-status"></div>${healthCard()}${hardware()}</aside>
     </div>`;
 }
 function steps() {
@@ -104,8 +170,54 @@ function install() {
 }
 function maintenance() {
   main.innerHTML = `${back()}${intro('Maintenance','Prepare and recover your box.','Update firmware, prepare recovery media and manage the storage layout.')}
-    <div class="maintenance"><article class="card"><span class="icon" aria-hidden="true">↔</span><h2>Ethernet settings</h2><p>Choose the link speed or use automatic fallback if DHCP is unavailable.</p><button class="secondary" data-action="network">Network settings</button></article><article class="card"><span class="icon" aria-hidden="true">↻</span><h2>Device firmware</h2><p>Update Open Dream Rescue, the bootloader and the front processor.</p><button class="secondary" data-action="firmware">View firmware</button></article><article class="card"><span class="icon" aria-hidden="true">▤</span><h2>Recovery SD card</h2><p>Create a dedicated Recovery SD that starts ODR independently of internal storage.</p><button class="secondary" data-action="sd">Prepare SD card</button></article>${device.bootProfile === 'sd-recovery' ? '<article class="card"><span class="icon" aria-hidden="true">⊞</span><h2>Storage & image slots</h2><p>Check the current partition table, including a GPT that needs repair.</p><button class="secondary" data-action="gpt">Open GPT recovery</button></article>' : ''}<article class="card"><span class="icon" aria-hidden="true">↥</span><h2>Backups & diagnostics</h2><p>Save an installed image or its settings to your computer.</p><button class="secondary" data-action="backup">Create a backup</button></article></div>
+    <div class="maintenance"><article class="card"><span class="icon" aria-hidden="true">↔</span><h2>Ethernet settings</h2><p>Choose the link speed or use automatic fallback if DHCP is unavailable.</p><button class="secondary" data-action="network">Network settings</button></article><article class="card"><span class="icon" aria-hidden="true">↻</span><h2>Device firmware</h2><p>Update Open Dream Rescue, the bootloader and the front processor.</p><button class="secondary" data-action="firmware">View firmware</button></article><article class="card"><span class="icon" aria-hidden="true">▤</span><h2>Recovery SD card</h2><p>Create a dedicated Recovery SD that starts ODR independently of internal storage.</p><button class="secondary" data-action="sd">Prepare SD card</button></article>${device.bootProfile === 'sd-recovery' ? '<article class="card"><span class="icon" aria-hidden="true">⊞</span><h2>Storage & image slots</h2><p>Check the current partition table, including a GPT that needs repair.</p><button class="secondary" data-action="gpt">Open GPT recovery</button></article>' : ''}<article class="card"><span class="icon" aria-hidden="true">↥</span><h2>Backups & diagnostics</h2><p>Save an installed image or its settings to your computer.</p><button class="secondary" data-action="backup">Create a backup</button></article><article class="card"><span class="icon" aria-hidden="true">♥</span><h2>System health</h2><p>Check memory, uptime, the boot menu and the network path.</p><a class="button secondary" href="#health">Open system</a></article><article class="card"><span class="icon" aria-hidden="true">▦</span><h2>Boot menu</h2><p>Review the U-Boot menu, change its default entry or edit the raw configuration.</p><a class="button secondary" href="#bootmenu">Edit boot menu</a></article><article class="card"><span class="icon" aria-hidden="true">▣</span><h2>TV screen & remote</h2><p>See the framebuffer and send a remote button from this browser.</p><a class="button secondary" href="#tv">Open TV tools</a></article><article class="card"><span class="icon" aria-hidden="true">✚</span><h2>Support bundle</h2><p>Collect logs, network state and versions into one download for support.</p><a class="button secondary" href="#support">Create support bundle</a></article></div>
     ${demo ? '<details class="hint"><summary>Preview scenarios</summary><div class="actions"><button class="secondary" data-action="scenario-gpt">GPT · 6 Slots</button><button class="secondary" data-action="scenario-legacy">Legacy</button><button class="secondary" data-action="toggle-sd">Insert/remove sample SD</button></div></details>' : ''}`;
+}
+function healthPage() {
+  const network = device.hardware?.network || [];
+  const storage = device.hardware?.storage || [];
+  const menu = device.bootMenu;
+  main.innerHTML = `${back()}${intro('System · Health','Know the state of the rescue.','Read-only checks for memory, storage, the boot menu and the network.')}
+    <div class="grid health-grid"><div>${healthCard(false)}</div>${networkTestCard()}<section class="card panel"><h2>Quick actions</h2><div class="actions vertical"><a class="button secondary" href="#support">Create support bundle</a><a class="button secondary" href="#bootmenu">Review boot menu</a><a class="button secondary" href="#tv">Open TV tools</a></div><p class="small muted"><a href="./cgi-bin/diagnostics.cgi">Open live text diagnostics</a></p></section></div>
+    <section class="card panel"><h2>Network interfaces</h2>${network.length ? network.map(item => `<div class="row"><div><strong>${item.wireless ? 'WLAN' : 'LAN'} · ${escape(item.name)}</strong><small>${escape(item.state)}${item.name === 'eth0' && device.ethernet?.speed ? ` · ${device.ethernet.speed} Mbit/s` : ''}</small></div><span>${escape(item.mac)}<br>${item.addresses.map(escape).join('<br>') || 'No IP address'}</span></div>`).join('') : '<p class="muted">No network interface was reported.</p>'}</section>
+    <section class="card panel"><h2>Storage</h2>${storage.length ? storage.map(item => `<div class="row"><strong>${item.type === 'MMC' ? 'eMMC' : 'SD card'}</strong><span>${escape(item.name || item.id)} · ${bytes(item.bytes)}</span></div>`).join('') : '<p class="muted">No storage device was reported.</p>'}<div class="row"><strong>Boot menu</strong><span>${menu?.available ? menu.valid ? `${menu.count} entries, default ${menu.default + 1}, timeout ${menu.timeout}s` : 'Invalid configuration' : 'No internal menu snapshot'}</span></div></section>
+    ${hardware()}`;
+}
+function supportPage() {
+  if (!capable('support')) return unavailable('Support bundle');
+  main.innerHTML = `${back()}${intro('System · Support','One file for a useful report.','The bundle contains versions, kernel messages, network state, the boot menu and recent ODR logs. It never contains image contents.')}
+    <div class="grid support-grid"><section class="card panel"><h2>Included</h2><ul class="checklist"><li>ODR, kernel, model and boot-profile versions</li><li>Memory, mounts, partitions and network configuration</li><li>Boot menu summary and U-Boot configuration snapshot</li><li>Recent boot, network, Wi-Fi, UI and lighttpd logs</li><li>Kernel messages and the last <code>dmesg</code> output</li></ul><p class="small muted">The hotspot password is redacted. The bundle is kept in rescue RAM and replaced by the next bundle. Download it before restarting.</p></section><section class="card panel"><h2>Create the bundle</h2><p>Review the download before sending it to a support channel. Treat it as personal data: it contains your network names and addresses.</p><div class="actions"><button data-action="create-support"${disabled(demo)}>Create support bundle</button><a class="button secondary" href="./cgi-bin/diagnostics.cgi" target="_blank" rel="noopener">Live diagnostics</a></div><div id="support-result" role="status"></div>${demo ? '<p class="small muted">Preview only: bundle creation is disabled.</p>' : ''}</section></div>
+    <section class="card panel"><h2>Other diagnostics</h2><p>The text diagnostics page is always available and never writes to storage. Use it for a quick copy/paste when a full archive is not needed.</p><p class="small muted"><code>/cgi-bin/diagnostics.cgi</code></p></section>`;
+}
+function tvPage() {
+  const remote = !demo && capable('remote'), shot = !demo && capable('screenshot');
+  main.innerHTML = `${back()}${intro('System · Television','See and steer the rescue.','A read-only framebuffer snapshot and a virtual remote for the HDMI interface. The TV keeps ownership of every confirmation.')}
+    <div class="grid tv-grid"><section class="card panel"><div class="card-head"><h2>TV screen</h2><span class="tag neutral">${shot ? 'Live' : 'Unavailable'}</span></div>${shot ? `<img id="tv-shot" class="tv-shot" src="./cgi-bin/api.cgi?action=screenshot&amp;t=${screenshotNonce}" alt="Current Open Dream Rescue television screen"><div class="actions"><button class="secondary" data-action="tv-refresh">Refresh screen</button></div>` : '<p class="warning">The framebuffer is not available in this rescue session.</p>'}</section>
+    <section class="card panel"><h2>Virtual remote</h2><p class="muted small">Buttons act on the same focus and confirmation rules as the physical remote. OK never repeats.</p><div class="remote-pad"><button class="secondary" data-action="remote" data-key="up"${disabled(!remote)} aria-label="Up">↑</button><button class="secondary" data-action="remote" data-key="left"${disabled(!remote)} aria-label="Left">←</button><button data-action="remote" data-key="ok"${disabled(!remote)}>OK</button><button class="secondary" data-action="remote" data-key="right"${disabled(!remote)} aria-label="Right">→</button><button class="secondary" data-action="remote" data-key="down"${disabled(!remote)} aria-label="Down">↓</button><button class="secondary" data-action="remote" data-key="back"${disabled(!remote)}>Back</button><button class="secondary" data-action="remote" data-key="info"${disabled(!remote)}>Info</button></div><p class="small muted" id="remote-status">Ready.</p></section></div>`;
+}
+function bootMenuPage() {
+  const menu = device.bootMenu;
+  if (!capable('menuEdit') || !menu) return unavailable('Boot menu editor');
+  const entries = menu.available && Array.isArray(menu.entries) ? menu.entries : [];
+  if (demo && menuDraft === null) menuDraft = `default=${menu.default || 0}\ntimeout=${menu.timeout || 5}\n${entries.map(entry => `[${entry.title}]\ncmd=ext4load mmc 1:${entry.partition || 5} 1080000 /boot/kernel.img;bootm 1080000;\narg=\${bootargs} root=/dev/mmcblk0p${entry.partition || 5} rootwait rw\n`).join('')}`;
+  const ready = menu.available && menu.valid;
+  main.innerHTML = `${back()}${intro('System · Boot menu','Control the first menu.','The first bootable image is the default. Edit the raw U-Boot configuration for titles, order, timeout and custom entries; ODR validates it and keeps a copy of the previous menu.')}
+    <div class="grid menu-grid"><section class="card panel"><div class="card-head"><h2>Current menu</h2><span class="tag ${ready ? 'ok' : 'warn'}">${ready ? `${menu.count} entries` : menu.available ? 'Invalid' : 'Not available'}</span></div>${menu.available && menu.error ? `<p class="warning">${escape(menu.error)}</p>` : ''}${entries.length ? `<div class="menu-list">${entries.map((entry, index) => `<div class="menu-entry"><span class="slot-number">${index + 1}</span><div><strong>${escape(entry.title)}</strong><small>${entry.recovery ? 'Dreambox Recovery' : entry.partition ? `/dev/mmcblk0p${entry.partition}` : 'Custom entry'}${entry.default ? ' · default' : ''}</small></div></div>`).join('')}</div>` : '<p class="muted">No boot menu snapshot is available. Use Repair boot menu to rebuild it from the installed images.</p>'}<div class="actions"><button class="secondary" data-action="menu-preview">Repair boot menu</button></div></section>
+    <section class="card panel"><h2>Raw configuration</h2><p class="muted small">Advanced: one <code>[title]</code> section per entry, exactly one <code>cmd=</code> line in each. Default and timeout are checked before writing.</p><form id="menu-form"><label class="form-row">bootconfig.txt<textarea id="menu-text" name="text" rows="18" spellcheck="false" disabled placeholder="Loading the boot menu...">${menuDraft === null ? '' : escape(menuDraft)}</textarea></label><div class="actions"><button${disabled(demo || !ready)}>Save boot menu</button><button type="button" class="secondary" data-action="menu-reload">Reload</button></div></form><p class="warning">Saving changes the startup menu. The installed images are not modified. Keep a recovery SD ready.</p></section></div>`;
+  if (!demo) void loadMenuText();
+}
+async function loadMenuText() {
+  try {
+    const response = await fetch('./cgi-bin/api.cgi?action=menu', {cache:'no-store'});
+    const result = await response.json();
+    if (!response.ok || typeof result.text !== 'string') throw Error(result.error || 'The boot menu could not be read.');
+    menuDraft = result.text;
+    const area = document.querySelector('#menu-text');
+    if (area) { area.value = menuDraft; area.disabled = false; }
+  } catch (error) {
+    const area = document.querySelector('#menu-text');
+    if (area) { area.placeholder = error.message; area.disabled = true; }
+  }
 }
 function networkPage() {
   const link=device.ethernet || {mode:'auto',speed:0,duplex:'',fallback:''};
@@ -208,8 +320,9 @@ function readyImage(nextImage) { selectDestination(nextImage);install(); }
 function render() {
   if (!device) return;
   const route = location.hash.slice(1) || 'home';
-  document.querySelectorAll('nav a').forEach(link => link.setAttribute('aria-current',link.hash === (route==='home'||route==='install'?'#home':'#maintenance')?'page':'false'));
-  ({home,install,maintenance,firmware,network:networkPage,backup:backupPage,sd:sdPage,'system-sd':systemSD,gpt:gptPage,job:jobPage}[route] || home)();
+  const section = ['home','install'].includes(route) ? '#home' : ['health','support','tv','bootmenu'].includes(route) ? '#health' : '#maintenance';
+  document.querySelectorAll('nav a').forEach(link => link.setAttribute('aria-current',link.hash === section?'page':'false'));
+  ({home,install,maintenance,firmware,network:networkPage,backup:backupPage,sd:sdPage,'system-sd':systemSD,gpt:gptPage,job:jobPage,health:healthPage,support:supportPage,tv:tvPage,bootmenu:bootMenuPage}[route] || home)();
   const rail = route === 'home' ? main.querySelector('.workspace-rail') : null;
   if (['home','maintenance','network'].includes(route)) {
     if (route === 'home') {
@@ -225,7 +338,14 @@ function render() {
   if (job && route !== 'job') main.insertAdjacentHTML('afterbegin', '<div class="hint row"><span>A recovery operation has a status to review.</span><a href="#job">View operation</a></div>');
 }
 main.addEventListener('click',async event=>{
-  const button=event.target.closest('[data-action]');if(!button || button.disabled)return;
+  const hit=event.target.closest('[data-action], [data-copy]');
+  if(!hit || hit.disabled)return;
+  if(hit.dataset.copy !== undefined && hit.dataset.action === undefined){
+    try{await copyText(hit.dataset.copy);notify('Copied to the clipboard.');}
+    catch(error){notify(error.message);}
+    return;
+  }
+  const button=hit;
   try {
     const action=button.dataset.action;
     if(action==='use-slot-copy'){
@@ -296,6 +416,42 @@ main.addEventListener('click',async event=>{
       const forget=action==='wifi-forget';
       if(await confirm(forget?'Forget the home network?':'Use the ODR hotspot?',forget?'Remove the saved Wi-Fi network and restart the ODR hotspot? This page disconnects.':'Leave your home network and restart the ODR hotspot? This page disconnects. Reconnect to the ODR Wi-Fi shown on the TV.',forget?'Forget network':'Use hotspot'))
         await startJob({action:'wifi',target:forget?'forget':'ap',confirmed:'yes'});
+    }
+    else if(action==='create-support'){
+      if(demo || !capable('support'))throw Error('Support bundles require the rescue system.');
+      const result=document.querySelector('#support-result');
+      button.disabled=true;
+      if(result)result.innerHTML='<p class="loading">Collecting logs and creating the archive…</p>';
+      try{
+        const response=await fetch('./cgi-bin/api.cgi?action=support',{cache:'no-store',signal:AbortSignal.timeout(45000)});
+        const value=await response.json();
+        if(!response.ok || !value.support?.id)throw Error(value.error || 'The support bundle could not be created.');
+        const support=value.support;
+        if(result)result.innerHTML=`<div class="result"><h3>Support bundle ready</h3><p class="small">${shortBytes(support.bytes)} · SHA-256 <code>${escape(support.sha256)}</code></p><div class="actions"><a class="download-button" href="./cgi-bin/api.cgi?action=support-file&amp;id=${encodeURIComponent(support.id)}" download>Download support bundle</a></div><p class="small muted">The archive is kept until the next bundle or a restart.</p></div>`;
+        notify('Support bundle ready to download.');
+      }catch(error){if(result)result.innerHTML=`<p class="warning">${escape(error.message)}</p>`;}
+      finally{button.disabled=false;}
+    }
+    else if(action==='tv-refresh'){
+      screenshotNonce=Date.now();
+      const image=document.querySelector('#tv-shot');
+      if(image)image.src=`./cgi-bin/api.cgi?action=screenshot&t=${screenshotNonce}`;
+      notify('TV screen refreshed.');
+    }
+    else if(action==='remote'){
+      if(demo || !capable('remote'))throw Error('The TV remote is not available.');
+      const key=button.dataset.key;
+      const response=await fetch('./cgi-bin/api.cgi',{method:'POST',headers:{'Content-Type':'application/x-www-form-urlencoded','X-ODR-Token':device.token},body:new URLSearchParams({action:'remote',target:key,confirmed:'yes'})});
+      const result=await response.json();
+      if(!response.ok || result.error)throw Error(result.error || 'The remote button was not accepted.');
+      const status=document.querySelector('#remote-status');
+      if(status)status.textContent=`Sent: ${key.toUpperCase()}.`;
+    }
+    else if(action==='network-test'){
+      await startJob({action:'network-test',target:button.dataset.target,confirmed:'yes'});
+    }
+    else if(action==='menu-reload'){
+      menuDraft=null;bootMenuPage();return;
     }
     else if(action==='refresh'){if (!demo) await loadDevice(); render();}
     else if(action==='boot'){
@@ -376,6 +532,16 @@ main.addEventListener('submit',async event=>{
       const slot=device.slots.find(item=>(item.targetId || item.id)===data.get('backup-target'));
       if(!slot)throw Error('Select an installed image to back up.');
       await startJob({action:'backup',target:slot.targetId || slot.id,kind:data.get('backup-kind'),confirmed:'yes'});
+    }else if(form.id==='menu-form'){
+      if(demo || device.readOnly || !capable('menuEdit'))throw Error('The boot menu editor requires the internal rescue.');
+      const text=String(data.get('text')||'');
+      if(!text.trim())throw Error('The boot menu cannot be empty.');
+      const mmc=(device.hardware?.storage||[]).find(item=>item.type==='MMC'&&item.id==='mmcblk0');
+      if(!mmc?.cid)throw Error('Cannot identify the internal eMMC.');
+      if(await confirm('Save the boot menu?','The new menu is validated and written to the data partition. ODR keeps the previous menu beside it. Installed images are not changed.','Save boot menu')){
+        menuDraft=null;
+        await startJob({action:'menu-save',target:'mmcblk0',cid:mmc.cid,text,confirmed:'yes'});
+      }
     }else if(form.id==='sd-form'){
       if (!data.has('erase-sd')) throw new Error('Confirm erasing the SD card first.');
       if (!demo) {
@@ -483,6 +649,13 @@ function jobPage() {
     const done=job.state==='complete';
     main.innerHTML=back()+'<div class="card panel"><h1>'+(done?'Image copy ready':'Could not prepare the slot image')+'</h1><p>'+(done?'Choose the SD card and review the installation.':'The source slot was opened read-only. No SD card was written.')+'</p><div class="actions">'+(done?'<button data-action="use-slot-copy">Continue to System SD</button>':'<a class="button" href="#system-sd">Back to System SD</a>')+'</div><details'+(done?'':' open')+'><summary>Details</summary><pre>'+escape(terminalText(job.log))+'</pre></details></div>';return;
   }
+  if(job.state==='complete' && job.action==='menu-save'){
+    main.innerHTML=back()+'<div class="card panel"><h1>Boot menu saved</h1><p>The new menu was validated, written and verified. The previous menu is kept on the data partition.</p><div class="actions"><a class="button" href="#bootmenu">Back to boot menu</a><button class="secondary" data-action="home">Back to overview</button></div><details><summary>Details</summary><pre>'+escape(terminalText(job.log))+'</pre></details></div>';return;
+  }
+  if(job.action==='network-test' && ['complete','failed'].includes(job.state)){
+    const passed=job.state==='complete';
+    main.innerHTML=back()+'<div class="card panel"><h1>'+(passed?'Network test passed':'Network test failed')+'</h1><p>'+(passed?'The tested path answered from the receiver.':'The receiver could not reach the tested path. Review the log and the current Wi-Fi mode.')+'</p><pre>'+escape(terminalText(job.log))+'</pre><div class="actions"><button data-action="network-test" data-target="'+(job.target==='internet'?'internet':'gateway')+'">Test again</button><a class="button secondary" href="#health">Back to system</a></div></div>';return;
+  }
   if(job.state==='complete' && ['menu-preview','menu-repair'].includes(job.action)){
     const preview=job.action==='menu-preview';
     main.innerHTML=back()+'<div class="card panel"><h1>'+(preview?'Review the proposed boot menu':'Boot menu repaired')+'</h1><p>'+(preview?'Nothing has been changed. The first bootable image will be the default, or Recovery if there is no bootable image.':'The menu has been saved and verified. Your installed images are unchanged.')+'</p><pre>'+escape(terminalText(job.log))+'</pre><div class="actions">'+(preview?'<button data-action="menu-repair">Save repaired menu</button>':'')+'<a class="button secondary" href="#maintenance">Back to maintenance</a></div></div>';return;
@@ -569,7 +742,7 @@ async function pollJob() {
         await loadPreparedImage();
         if(location.hash==='#job') {location.hash=job.action==='slot-image' || sessionStorage.getItem('odr-system-source')==='yes'?'system-sd':'install';sessionStorage.removeItem('odr-system-source');render();}
       }
-      if(job.state==='complete' && ['flash','network','firmware-update','migrate','restore-legacy'].includes(job.action))await loadDevice().catch(()=>notify('Operation completed. Reload to refresh storage information.'));
+      if(job.state==='complete' && ['flash','network','firmware-update','migrate','restore-legacy','menu-save'].includes(job.action))await loadDevice().catch(()=>notify('Operation completed. Reload to refresh storage information.'));
       if (location.hash === '#job') jobPage();
     }
   } catch (error) {
@@ -581,6 +754,7 @@ async function pollJob() {
   } finally { if (pollingJob === id) pollingJob = null; }
 }
 window.addEventListener('hashchange',render);
+if ('serviceWorker' in navigator && location.protocol?.startsWith('http')) navigator.serviceWorker.register('./sw.js').catch(() => {});
 try {
   if(demo)device=demoDevice();
   else {

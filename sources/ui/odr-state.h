@@ -4,7 +4,7 @@
 #include <stddef.h>
 #include "rescue-info.h"
 
-#define ODR_VERSION "1.1"
+#define ODR_VERSION "1.2"
 
 #define ODR_MAX_SLOTS 64
 #define ODR_MAX_SCAN 16

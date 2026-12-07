@@ -17,7 +17,7 @@ test('Home Wi-Fi form posts the typed network and reports the job result', async
     });
     return nodes.get(name);
   };
-  const device = {mode:'rescue', model:'dreamtwo', modelLabel:'Dreambox Two', version:'1.1', layout:'gpt',
+  const device = {mode:'rescue', model:'dreamtwo', modelLabel:'Dreambox Two', version:'1.2', layout:'gpt',
     bootProfile:'internal', slots:[], token:'session',
     wifi:{state:'ready', mode:'ap', ssid:'ODR-Two-123ABC', password:'rescue-test-1234', address:'192.168.4.1', message:'Recovery Wi-Fi is ready.'},
     hardware:{network:[], storage:[], memory:{totalBytes:0, availableBytes:0}}, firmware:{frontprocessor:'1.14'}};

@@ -34,6 +34,29 @@ static bool wifi_request(const char *action, const char *ssid, const char *psk)
 	return rename(next, final) == 0;
 }
 
+/* The web interface can send one button at a time. The TV stays the owner of
+ * its own focus and confirmation; a remote click is never a bulk action. */
+static int remote_request(void)
+{
+	char request[24];
+	int fd = open("/run/odr/remote-request", O_RDONLY | O_NOFOLLOW | O_CLOEXEC);
+	if (fd < 0) return -1;
+	ssize_t length = read(fd, request, sizeof(request) - 1);
+	close(fd);
+	unlink("/run/odr/remote-request");
+	if (length <= 0) return -1;
+	request[length] = 0;
+	request[strcspn(request, "\r\n")] = 0;
+	if (!strcmp(request, "up")) return ODR_UP;
+	if (!strcmp(request, "down")) return ODR_DOWN;
+	if (!strcmp(request, "left")) return ODR_LEFT;
+	if (!strcmp(request, "right")) return ODR_RIGHT;
+	if (!strcmp(request, "ok")) return ODR_OK;
+	if (!strcmp(request, "back")) return ODR_BACK;
+	if (!strcmp(request, "info")) return ODR_INFO;
+	return -1;
+}
+
 static bool enigma_running(void)
 {
 	DIR *dir = opendir("/proc");
@@ -278,6 +301,8 @@ int odr_display_loop(struct odr_state *s, const char *input_path)
 	clock_gettime(CLOCK_MONOTONIC, &refreshed);
 	result = 0;
 	while (!interrupted && !s->quit) {
+		int web_key = remote_request();
+		if (web_key >= 0) { odr_key(s, (enum odr_key)web_key); dirty = true; }
 		if (s->service_requested) {
 			pid_t child=fork();int status=0;
 			if(!child){execl("/usr/sbin/odr-gpt","odr-gpt","--unlock",s->service_digits,(char *)NULL);_exit(126);}

@@ -1,4 +1,4 @@
-SUMMARY = "Open Dream Rescue 1.1 - standalone offline recovery images"
+SUMMARY = "Open Dream Rescue 1.2 - standalone offline recovery images"
 LICENSE = "GPL-2.0-only & GPL-3.0-only & LGPL-2.1-only & MIT & BSD-3-Clause & Apache-2.0 & CLOSED"
 # CLOSED is the explicitly preserved Dream kernel-driver blob set.
 # No dependencies from an ordinary ATV image; this recipe is invoked manually.
@@ -21,10 +21,10 @@ do_deploy() {
     cp -a "${B}/out/." "${DEPLOY_DIR_IMAGE}/"
 }
 do_build() {
-    test -s "${DEPLOY_DIR_IMAGE}/odr-rescue-1.1-dreamone.bootimg"
-    test -s "${DEPLOY_DIR_IMAGE}/odr-rescue-1.1-dreamtwo.bootimg"
-    test -s "${DEPLOY_DIR_IMAGE}/odr-recovery-1.1-dreamone.sdimg"
-    test -s "${DEPLOY_DIR_IMAGE}/odr-recovery-1.1-dreamtwo.sdimg"
+    test -s "${DEPLOY_DIR_IMAGE}/odr-rescue-1.2-dreamone.bootimg"
+    test -s "${DEPLOY_DIR_IMAGE}/odr-rescue-1.2-dreamtwo.bootimg"
+    test -s "${DEPLOY_DIR_IMAGE}/odr-recovery-1.2-dreamone.sdimg"
+    test -s "${DEPLOY_DIR_IMAGE}/odr-recovery-1.2-dreamtwo.sdimg"
 }
 addtask compile before do_deploy
 addtask deploy after do_compile before do_build

@@ -1,5 +1,5 @@
 #!/bin/sh
-# ODR 1.1 offline ARM64/musl build. No target hardware or installed image access.
+# ODR 1.2 offline ARM64/musl build. No target hardware or installed image access.
 set -eu
 : "${ODR_SOURCE:?}" "${ODR_WORK:?}" "${ODR_ARCHIVES:?}" "${OE_COMPONENTS:?}"
 case "$ODR_WORK" in /*) ;; *) exit 1 ;; esac
@@ -92,7 +92,7 @@ sed -n '1,/^ \*\//p' "$ODR_SOURCE/sources/dream/to-the-rescue.c" > "$root/usr/sh
 "$readelf" -Ws src/lighttpd | grep -E 'mod_(cgi|indexfile|staticfile|dirlisting)_plugin_init' > "$out/lighttpd-builtin-modules.txt"
 for module in cgi indexfile staticfile dirlisting; do grep -q "mod_${module}_plugin_init" "$out/lighttpd-builtin-modules.txt"; done
 
-echo 'Building ODR UI 1.1 and running native/ARM64 regression tests'
+echo 'Building ODR UI 1.2 and running native/ARM64 regression tests'
 cp -a "$ODR_SOURCE/sources/ui" "$ODR_WORK/ui"
 cp -a "$ODR_SOURCE/sources/ui" "$ODR_WORK/ui-host"
 cd "$ODR_WORK/ui-host"
@@ -105,7 +105,7 @@ mkdir -p "$root/usr/bin"
 "$strip" --strip-all -o "$root/usr/bin/recovery-ui-odr" recovery-ui-odr
 cp "$ODR_SOURCE/sources/ui/fonts/LICENSE" "$root/usr/share/licenses/Roboto-Apache-2.0.txt"
 "$qemu" "$root/usr/bin/recovery-ui-odr" --version > "$out/ui-version.txt"
-"$qemu" "$root/usr/bin/recovery-ui-odr" --preview "$out/odr-1.1-demo.ppm" --demo > "$out/ui-render.log"
+"$qemu" "$root/usr/bin/recovery-ui-odr" --preview "$out/odr-1.2-demo.ppm" --demo > "$out/ui-render.log"
 
 if [ -n "${ODR_TOOLS_CACHE:-}" ]; then
   tools="$ODR_TOOLS_CACHE"
@@ -154,7 +154,7 @@ make -C "$ODR_WORK/backend-arm64" CC="$cc" test-system-layout >> "$out/backend-b
 "$qemu" "$ODR_WORK/backend-arm64/test-backup-name" >> "$out/backend-arm64-tests.log"
 "$qemu" "$ODR_WORK/backend-arm64/test-firmware-boot" "$ODR_SOURCE/vendor/dreamone/u-boot.bin" "$ODR_SOURCE/vendor/dreamtwo/u-boot.bin" "$ODR_SOURCE/backend/fixtures/uboot-dreamtwo-known-old.bin" >> "$out/backend-arm64-tests.log"
 mkdir -p "$root/usr/sbin"
-for helper in odr-device-identity odr-network odr-boot-slot odr-sd-card odr-system-sd odr-api odr-image-archive odr-kernel-pack odr-image-install odr-backup odr-firmware-boot odr-nrf52 odr-gpt; do
+for helper in odr-device-identity odr-network odr-boot-slot odr-sd-card odr-system-sd odr-api odr-image-archive odr-kernel-pack odr-image-install odr-backup odr-firmware-boot odr-nrf52 odr-gpt odr-screenshot odr-menu-edit; do
   "$strip" --strip-all -o "$root/usr/sbin/$helper" "$ODR_WORK/backend-arm64/$helper"
 done
 mkdir -p "$root/etc/init.d" "$root/etc/lighttpd" "$root/dev" "$root/proc" "$root/sys" "$root/run" "$root/tmp" "$root/var/log" "$root/data" "$root/mnt" "$root/root" "$root/usr/share/odr-web/cgi-bin" "$root/usr/share/licenses"
@@ -191,7 +191,7 @@ test -s "$root/etc/ssl/certs/ca-certificates.crt"
 cp -a "$ODR_SOURCE/sources/web/." "$root/usr/share/odr-web/"
 # A rescue update can keep the same URL/version for years. Content hashes avoid
 # mixed cached assets, including after the receiver clock has been corrected.
-for module in model progress demo; do
+for module in model progress demo qrcode; do
   web_hash=$(sha256sum "$root/usr/share/odr-web/$module.mjs" | cut -c1-16)
   sed -i "s@'./$module.mjs'@'./$module.mjs?v=$web_hash'@g" "$root/usr/share/odr-web/app.mjs"
 done
@@ -201,7 +201,7 @@ for asset in styles.css app.mjs; do
 done
 cp "$ODR_SOURCE/files/diagnostics.cgi" "$root/usr/share/odr-web/cgi-bin/diagnostics.cgi"
 cp "$ODR_SOURCE/files/api.cgi" "$root/usr/share/odr-web/cgi-bin/api.cgi"
-printf '1.1\n' > "$root/etc/rescue-version"
+printf '1.2\n' > "$root/etc/rescue-version"
 printf 'ODR RAM root filesystem\n' > "$root/etc/odr-live-root"
 printf 'ODR standalone recovery\n' > "$root/etc/odr-rescue"
 mkdir -p "$root/usr/share/odr/vendor"
@@ -244,7 +244,7 @@ for executable in hostapd hostapd_cli wpa_supplicant wpa_cli; do
   "$readelf" -h -l -d "$root/usr/sbin/$executable" > "$out/$executable.elf.txt"
   if grep -Eq 'INTERP|NEEDED' "$out/$executable.elf.txt"; then echo "Non-static: $executable" >&2; exit 1; fi
 done
-for executable in usr/sbin/to-the-rescue usr/sbin/odr-device-identity usr/sbin/odr-network bin/busybox usr/sbin/lighttpd usr/bin/recovery-ui-odr usr/sbin/odr-boot-slot usr/sbin/odr-sd-card usr/sbin/odr-system-sd usr/sbin/odr-api usr/sbin/odr-image-archive usr/sbin/odr-kernel-pack usr/sbin/odr-image-install usr/sbin/odr-backup usr/sbin/odr-firmware-boot usr/sbin/odr-nrf52 usr/sbin/odr-gpt usr/bin/bsdtar usr/bin/curl usr/bin/mtools usr/sbin/mkfs.fat usr/sbin/fsck.fat usr/sbin/sfdisk usr/sbin/mkfs.ext4 usr/sbin/e2fsck usr/sbin/tune2fs; do
+for executable in usr/sbin/to-the-rescue usr/sbin/odr-device-identity usr/sbin/odr-network bin/busybox usr/sbin/lighttpd usr/bin/recovery-ui-odr usr/sbin/odr-boot-slot usr/sbin/odr-sd-card usr/sbin/odr-system-sd usr/sbin/odr-api usr/sbin/odr-image-archive usr/sbin/odr-kernel-pack usr/sbin/odr-image-install usr/sbin/odr-backup usr/sbin/odr-firmware-boot usr/sbin/odr-nrf52 usr/sbin/odr-gpt usr/sbin/odr-screenshot usr/sbin/odr-menu-edit usr/bin/bsdtar usr/bin/curl usr/bin/mtools usr/sbin/mkfs.fat usr/sbin/fsck.fat usr/sbin/sfdisk usr/sbin/mkfs.ext4 usr/sbin/e2fsck usr/sbin/tune2fs; do
   "$readelf" -h -l -d "$root/$executable" > "$out/$(basename "$executable").elf.txt"
   if grep -Eq 'INTERP|NEEDED' "$out/$(basename "$executable").elf.txt"; then echo "Non-static: $executable" >&2; exit 1; fi
 done
@@ -256,23 +256,23 @@ echo 'Packing model-specific Android boot images'
 fakeroot sh "$ODR_SOURCE/pack-rootfs.sh" "$root" "$out"
 for model in dreamone dreamtwo; do
   python3 "$ODR_SOURCE/tools/mkbootimg-aosp" --base 0 --pagesize 2048 --kernel_offset 0x1080000 --second_offset 0x1000000 --ramdisk_offset 0x4000000 --tags_offset 0x100 --board dreambox \
-    --kernel "$ODR_SOURCE/vendor/kernel.gz" --second "$ODR_SOURCE/vendor/$model.dtb" --ramdisk "$out/odr-rescue-1.1.cpio.gz" \
+    --kernel "$ODR_SOURCE/vendor/kernel.gz" --second "$ODR_SOURCE/vendor/$model.dtb" --ramdisk "$out/odr-rescue-1.2.cpio.gz" \
     --cmdline 'console=ttyS0,1000000 rdinit=/init root=/dev/ram0 rw no_console_suspend logo=osd0,loaded,0x7f800000 vout=1080p60hz,enable hdmimode=1080p60hz fb_width=1280 fb_height=720 odr.sd_abi=1 odr.boot=internal' \
-    -o "$out/odr-rescue-1.1-$model.bootimg"
-  test "$(wc -c < "$out/odr-rescue-1.1-$model.bootimg")" -le 33554432
+    -o "$out/odr-rescue-1.2-$model.bootimg"
+  test "$(wc -c < "$out/odr-rescue-1.2-$model.bootimg")" -le 33554432
 done
 sh "$ODR_SOURCE/tools/build-recovery-sd.sh" "$root" "$out" "$qemu"
 for model in one two; do
-  "$qemu" "$ODR_WORK/backend-arm64/test-firmware" "$out/odr-rescue-1.1-dream$model.bootimg" "$model" "$ODR_SOURCE/vendor" internal >> "$out/backend-arm64-tests.log"
-  "$qemu" "$ODR_WORK/backend-arm64/test-firmware" "$out/odr-recovery-1.1-dream$model.bootimg" "$model" "$ODR_SOURCE/vendor" sd >> "$out/backend-arm64-tests.log"
+  "$qemu" "$ODR_WORK/backend-arm64/test-firmware" "$out/odr-rescue-1.2-dream$model.bootimg" "$model" "$ODR_SOURCE/vendor" internal >> "$out/backend-arm64-tests.log"
+  "$qemu" "$ODR_WORK/backend-arm64/test-firmware" "$out/odr-recovery-1.2-dream$model.bootimg" "$model" "$ODR_SOURCE/vendor" sd >> "$out/backend-arm64-tests.log"
 done
 cp "$ODR_SOURCE/README.md" "$out/README.md"
 cp "$ODR_SOURCE/VENDOR-NOTICE.txt" "$out/VENDOR-NOTICE.txt"
 cp "$ODR_SOURCE/tools/NOTICE.txt" "$out/mkbootimg-NOTICE.txt"
 cp "$ODR_SOURCE/vendor/manifest.sha256" "$out/vendor-manifest.sha256"
-printf 'Compiler: %s\nGCC: %s\nUserland: musl 1.2.5, BusyBox 1.37.0, lighttpd 1.4.85, ODR 1.1\n' "$odr_cc" "$odr_version" > "$out/build-info.txt"
+printf 'Compiler: %s\nGCC: %s\nUserland: musl 1.2.5, BusyBox 1.37.0, lighttpd 1.4.85, ODR 1.2\n' "$odr_cc" "$odr_version" > "$out/build-info.txt"
 cd "$out"
 sha256sum *.bootimg *.sdimg *.cpio.gz *.rootfs.tar.gz > SHA256SUMS
 wc -c *.bootimg *.cpio.gz > sizes.txt
-printf 'ODR 1.1 offline build complete. Hardware rescue boot remains to be tested.\n' > COMPLETE
+printf 'ODR 1.2 offline build complete. Hardware rescue boot remains to be tested.\n' > COMPLETE
 cat COMPLETE sizes.txt

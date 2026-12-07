@@ -60,7 +60,7 @@ test('Overview, maintenance and network show Wi-Fi; failed refresh removes crede
     return nodes.get(name);
   };
   const original = Object.fromEntries(['window', 'document', 'location', 'fetch'].map(key => [key, globalThis[key]]));
-  const device = {mode:'rescue', model:'dreamtwo', modelLabel:'Dreambox Two', version:'1.1', layout:'gpt', bootProfile:'internal', slots:[], wifi:{...ap}, hardware:{network:[], storage:[], memory:{totalBytes:0, availableBytes:0}}, firmware:{frontprocessor:'1.14'}};
+  const device = {mode:'rescue', model:'dreamtwo', modelLabel:'Dreambox Two', version:'1.2', layout:'gpt', bootProfile:'internal', slots:[], wifi:{...ap}, hardware:{network:[], storage:[], memory:{totalBytes:0, availableBytes:0}}, firmware:{frontprocessor:'1.14'}};
   let hash = '#home', requests = 0;
   globalThis.window = node('window');
   globalThis.document = {querySelector:node, querySelectorAll:() => []};
