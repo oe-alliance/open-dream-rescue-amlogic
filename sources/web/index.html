@@ -7,11 +7,11 @@
   <title>ODR – Open Dream Rescue</title>
   <script>
     (() => {
-      const key = 'odr.appearance';
+      const key = 'odr.appearance.v2';
       const system = window.matchMedia('(prefers-color-scheme: dark)');
       const valid = value => value === 'dark' || value === 'light' ? value : 'system';
-      let choice = 'system';
-      try { choice = valid(localStorage.getItem(key)); } catch {}
+      let choice = 'dark';
+      try { const stored = localStorage.getItem(key); if (stored !== null) choice = valid(stored); } catch {}
       function apply() {
         document.documentElement.dataset.theme = choice === 'system' ? (system.matches ? 'dark' : 'light') : choice;
       }
