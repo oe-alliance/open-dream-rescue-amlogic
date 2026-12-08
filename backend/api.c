@@ -41,6 +41,7 @@
 static char job_id[33], job_action[32];
 static char wifi_ssid[33], wifi_psk[64];
 static char menu_text[65537];
+static char restore_slot[64], restore_kind[16];
 static struct odr_image uploaded_image;
 
 static void json(const char *s)
@@ -467,6 +468,117 @@ static void menu_response(void)
 	header("200 OK"); fputs("{\"text\":", stdout); json(data); puts("}");
 }
 
+static void library_response(void)
+{
+	const char *path = "/run/odr/library.json";
+	unlink(path);
+	char *args[] = {"/usr/sbin/odr-library", "--list", (char *)path, NULL};
+	if (run(args, true)) { error("503 Service Unavailable", "The image library is unavailable."); return; }
+	int fd = open(path, O_RDONLY | O_NOFOLLOW | O_CLOEXEC);
+	struct stat st;
+	if (fd < 0 || fstat(fd, &st) || !S_ISREG(st.st_mode) || st.st_size <= 0 || st.st_size > 1024 * 1024) {
+		if (fd >= 0) close(fd);
+		unlink(path);
+		error("503 Service Unavailable", "The image library could not be read."); return;
+	}
+	header("200 OK");
+	char buffer[16384];
+	for (;;) {
+		ssize_t n = read(fd, buffer, sizeof(buffer));
+		if (n < 0 && errno == EINTR) continue;
+		if (n <= 0) break;
+		if (fwrite(buffer, 1, (size_t)n, stdout) != (size_t)n) break;
+	}
+	close(fd);
+	unlink(path);
+}
+
+static void backup_library_response(void)
+{
+	const char *path = "/run/odr/backups.json";
+	unlink(path);
+	char *args[] = {"/usr/sbin/odr-library", "--backup-list", (char *)path, NULL};
+	if (run(args, true)) { error("503 Service Unavailable", "The backup library is unavailable."); return; }
+	int fd = open(path, O_RDONLY | O_NOFOLLOW | O_CLOEXEC);
+	struct stat st;
+	if (fd < 0 || fstat(fd, &st) || !S_ISREG(st.st_mode) || st.st_size <= 0 || st.st_size > 1024 * 1024) {
+		if (fd >= 0) close(fd);
+		unlink(path);
+		error("503 Service Unavailable", "The backup library could not be read."); return;
+	}
+	header("200 OK");
+	char buffer[16384];
+	for (;;) {
+		ssize_t n = read(fd, buffer, sizeof(buffer));
+		if (n < 0 && errno == EINTR) continue;
+		if (n <= 0) break;
+		if (fwrite(buffer, 1, (size_t)n, stdout) != (size_t)n) break;
+	}
+	close(fd);
+	unlink(path);
+}
+
+static void history_response(void)
+{
+	const char *path = "/run/odr/history.json";
+	unlink(path);
+	char *args[] = {"/usr/sbin/odr-history", "--list", (char *)path, NULL};
+	if (run(args, true)) { error("503 Service Unavailable", "Operation history is unavailable."); return; }
+	int fd = open(path, O_RDONLY | O_NOFOLLOW | O_CLOEXEC);
+	struct stat st;
+	if (fd < 0 || fstat(fd, &st) || !S_ISREG(st.st_mode) || st.st_size <= 0 || st.st_size > 1024 * 1024) {
+		if (fd >= 0) close(fd);
+		unlink(path);
+		error("503 Service Unavailable", "Operation history could not be read."); return;
+	}
+	header("200 OK");
+	char buffer[16384];
+	for (;;) {
+		ssize_t n = read(fd, buffer, sizeof(buffer));
+		if (n < 0 && errno == EINTR) continue;
+		if (n <= 0) break;
+		if (fwrite(buffer, 1, (size_t)n, stdout) != (size_t)n) break;
+	}
+	close(fd);
+	unlink(path);
+}
+
+static int backup_library_file(const char *query)
+{
+	char id[33];
+	if (!field(query, "id", id, sizeof(id)) || strlen(id) != 32 || strspn(id, "0123456789abcdef") != 32) {
+		error("404 Not Found", "No saved backup is available for this request"); return 0;
+	}
+	const char *path = "/run/odr/backup-export.tar.gz";
+	unlink(path);
+	char *args[] = {"/usr/sbin/odr-library", "--backup-export", id, (char *)path, NULL};
+	if (run(args, true)) { error("503 Service Unavailable", "The saved backup could not be exported."); return 0; }
+	int fd = open(path, O_RDONLY | O_NOFOLLOW | O_CLOEXEC);
+	struct stat st;
+	if (fd < 0 || fstat(fd, &st) || !S_ISREG(st.st_mode) || st.st_size <= 0) {
+		if (fd >= 0) close(fd);
+		unlink(path);
+		error("404 Not Found", "The saved backup is no longer available"); return 0;
+	}
+	char name[80];
+	snprintf(name, sizeof(name), "odr-backup-%s.tar.gz", id);
+	printf("Status: 200 OK\r\nContent-Type: application/gzip\r\nContent-Length: %llu\r\nContent-Disposition: attachment; filename=\"%s\"\r\nCache-Control: no-store\r\nX-Content-Type-Options: nosniff\r\n\r\n",
+	       (unsigned long long)st.st_size, name);
+	char buffer[65536];
+	for (;;) {
+		ssize_t n = read(fd, buffer, sizeof(buffer));
+		if (n < 0 && errno == EINTR) continue;
+		if (n <= 0) break;
+		if (fwrite(buffer, 1, (size_t)n, stdout) != (size_t)n) break;
+	}
+	close(fd);
+	unlink(path);
+	char meta[160];
+	snprintf(meta, sizeof(meta), "%s.meta", path);
+	unlink(meta);
+	return 0;
+}
+
 static int support_file(const char *query)
 {
 	char id[33], current[33];
@@ -715,7 +827,11 @@ static void overview(void)
 	bool menu_editable=ready && known && !state.sd_recovery && state.info.layout==RESCUE_LAYOUT_GPT;
 	bool screenshot=ready && !access("/dev/fb0",R_OK);
 	bool remote=ready && !access("/run/odr",W_OK);
-	printf(",\"capabilities\":{\"boot\":%s,\"sd\":%s,\"upload\":%s,\"ota\":%s,\"flash\":%s,\"firmware\":%s,\"backup\":%s,\"migration\":%s,\"legacyRestore\":%s,\"support\":%s,\"screenshot\":%s,\"remote\":%s,\"networkTest\":%s,\"menuEdit\":%s},\"uploadLimit\":%llu,",enabled,enabled,enabled,enabled,flash?"true":"false",enabled,gpt?"true":"false",migration?"true":"false",reverse?"true":"false",enabled,screenshot?"true":"false",remote?"true":"false",enabled,menu_editable?"true":"false",(unsigned long long)odr_image_limit());
+	bool shutdown=ready && state.sd_recovery;
+	bool library=ready && !state.sd_recovery && !access("/usr/sbin/odr-library",X_OK);
+	bool backup_library=ready && !state.sd_recovery && !access("/usr/sbin/odr-library",X_OK) && !access("/usr/sbin/odr-restore",X_OK);
+	bool history=ready && !state.sd_recovery && !access("/usr/sbin/odr-history",X_OK);
+	printf(",\"capabilities\":{\"boot\":%s,\"sd\":%s,\"upload\":%s,\"ota\":%s,\"flash\":%s,\"firmware\":%s,\"backup\":%s,\"migration\":%s,\"legacyRestore\":%s,\"support\":%s,\"screenshot\":%s,\"remote\":%s,\"networkTest\":%s,\"menuEdit\":%s,\"shutdown\":%s,\"library\":%s,\"backupLibrary\":%s,\"history\":%s},\"uploadLimit\":%llu,",enabled,enabled,enabled,enabled,flash?"true":"false",enabled,gpt?"true":"false",migration?"true":"false",reverse?"true":"false",enabled,screenshot?"true":"false",remote?"true":"false",enabled,menu_editable?"true":"false",shutdown?"true":"false",library?"true":"false",backup_library?"true":"false",history?"true":"false",(unsigned long long)odr_image_limit());
 	fputs("\"firmware\":{\"bootloader\":", stdout); json(bootloader);
 	printf(",\"bootloaderCurrent\":%s",bootloader_current?"true":"false");
 	printf(",\"bootloaderSupported\":%s",bootloader_supported?"true":"false");
@@ -1172,8 +1288,47 @@ static void worker(const char *action, const char *target, const char *cid, cons
 	int result = 1;
 	if (!strcmp(action, "remote")) {
 		result = remote_send(target);
+	} else if (!strcmp(action, "shutdown")) {
+		char profile[32];
+		if (!line("/run/odr/boot-profile", profile, sizeof(profile)) || strcmp(profile, "sd-recovery")) {
+			puts("Shutdown is available only from the Recovery SD.");
+		} else {
+			puts("Powering off. Wait for the receiver to stop, then remove the Recovery SD.");
+			sync();
+			char *args[] = {"/sbin/poweroff", NULL};
+			result = run(args, false);
+		}
 	} else if (!strcmp(action, "network-test")) {
 		result = network_test(target);
+	} else if (!strncmp(action, "library-", 8)) {
+		char source[128];
+		if (!strcmp(action, "library-save")) {
+			snprintf(source, sizeof(source), "/run/odr/image-%s", target);
+			char *args[] = {"/usr/sbin/odr-library", "--save", source, NULL};
+			result = run(args, false);
+		} else if (!strcmp(action, "library-use")) {
+			char *args[] = {"/usr/sbin/odr-library", "--use", (char *)target, NULL};
+			result = run(args, false);
+		} else if (!strcmp(action, "library-delete")) {
+			char *args[] = {"/usr/sbin/odr-library", "--delete", (char *)target, NULL};
+			result = run(args, false);
+		} else puts("Unknown image library action.");
+	} else if (!strcmp(action, "backup-library-delete")) {
+		char *args[] = {"/usr/sbin/odr-library", "--backup-delete", (char *)target, NULL};
+		result = run(args, false);
+	} else if (!strcmp(action, "backup-restore")) {
+		const char *archive = "/run/odr/restore.tar.gz";
+		unlink(archive);
+		char *export[] = {"/usr/sbin/odr-library", "--backup-export", (char *)target, (char *)archive, NULL};
+		if (run(export, false)) { puts("The saved backup could not be exported."); result = 1; }
+		else {
+			char *restore[] = {"/usr/sbin/odr-restore", "--restore", (char *)archive, restore_slot, (char *)cid, restore_kind, "--confirmed", NULL};
+			result = run(restore, false);
+		}
+		unlink(archive);
+		char meta[128];
+		snprintf(meta, sizeof(meta), "%s.meta", archive);
+		unlink(meta);
 	} else if (!strcmp(action, "menu-save")) {
 		const char *path = "/run/odr/menu-edit.input";
 		int fd = open(path, O_WRONLY | O_CREAT | O_TRUNC | O_NOFOLLOW | O_CLOEXEC, 0600);
@@ -1288,6 +1443,10 @@ static void worker(const char *action, const char *target, const char *cid, cons
 				if(!ready || fprintf(ready,"%s\n",job_id)<0)result=1;
 				if(ready && fclose(ready))result=1;
 				if(!result)puts("Backup ready. Download it to your computer before restarting the receiver.");
+				if(!result){
+					char *save[]={"/usr/sbin/odr-library","--backup-save",directory,(char *)kind,(char *)target,NULL};
+					if(run(save,false))puts("Warning: the backup was created but could not be saved to the backup library.");
+				}
 			}
 		}
 	} else if(!strcmp(action,"rescue-download") || !strcmp(action,"rescue-update") || !strcmp(action,"firmware-download") || !strcmp(action,"firmware-update")) {
@@ -1318,7 +1477,13 @@ static void worker(const char *action, const char *target, const char *cid, cons
 	}
 	if (result) puts("The operation failed. Review the details above before trying again.");
 	else puts("Operation completed.");
-	job_state(result ? "failed" : !strcmp(action, "boot") ? "rebooting" : "complete");
+	const char *final_state = result ? "failed" : !strcmp(action, "boot") ? "rebooting" : "complete";
+	if (strcmp(action, "remote") && strcmp(action, "network-test")) {
+		const char *history_target = !strcmp(action, "backup-restore") ? restore_slot : target;
+		char *history[] = {"/usr/sbin/odr-history", "--save", job_id, (char *)action, (char *)final_state, (char *)history_target, NULL};
+		run(history, true);
+	}
+	job_state(final_state);
 }
 
 static void backup_file(const char *query)
@@ -1355,6 +1520,10 @@ int main(void)
 		if (!strcmp(action, "support")) { support_response(); return 0; }
 		if (!strcmp(action, "support-file")) { support_file(query); return 0; }
 		if (!strcmp(action, "menu")) { menu_response(); return 0; }
+		if (!strcmp(action, "library")) { library_response(); return 0; }
+		if (!strcmp(action, "backup-library")) { backup_library_response(); return 0; }
+		if (!strcmp(action, "backup-library-file")) { backup_library_file(query); return 0; }
+		if (!strcmp(action, "history")) { history_response(); return 0; }
 		if (!strcmp(action, "screenshot")) return screenshot_response();
 		if (!strcmp(action, "backup-file")) { backup_file(query); return 0; }
 		return error("405 Method Not Allowed", "This action requires confirmation");
@@ -1364,7 +1533,7 @@ int main(void)
 	if (!standalone() || !token(csrf) || !received || strcmp(received, csrf)) return error("403 Forbidden", "The rescue session is invalid. Reload this page.");
 	if (!type || !length || !*length || strlen(length)>12 || strspn(length, "0123456789") != strlen(length)) return error("400 Bad Request", "Invalid request format");
 	unsigned long long count=strtoull(length,NULL,10);char body[65537];bool upload=!strcmp(action,"upload");
-	char target[64]="",cid[64]="",kind[32]="",confirmed[16];
+	char target[64]="",cid[64]="",kind[32]="",confirmed[16],slot[64]="",backup_kind[16]="";
 	if(upload) {
 		if(strcmp(type,"application/octet-stream") || !count || count>768ULL*1024*1024)return error("413 Content Too Large","Unsupported upload type or size");
 		snprintf(action,sizeof(action),"prepare");
@@ -1383,7 +1552,7 @@ int main(void)
 		bool menu_edit=!strcmp(action,"menu-save");
 		if(menu_edit && (strcmp(target,"mmcblk0") || !field(body,"cid",cid,sizeof(cid)) || strlen(cid)!=32 || strspn(cid,"0123456789abcdef")!=32))return error("400 Bad Request","Select the internal GPT device");
 		if(menu_edit && (!field_menu(body,"text",menu_text,sizeof(menu_text)) || !menu_text[0]))return error("400 Bad Request","Enter a boot menu to save");
-		if(!menu && !menu_edit && !system && strcmp(action,"slot-image") && strcmp(action,"boot") && strcmp(action,"sd") && strcmp(action,"download") && strcmp(action,"flash") && strcmp(action,"firmware-download") && strcmp(action,"firmware-update") && strcmp(action,"rescue-download") && strcmp(action,"rescue-update") && strcmp(action,"backup") && strcmp(action,"network") && strcmp(action,"wifi") && strcmp(action,"migrate") && strcmp(action,"legacy-check") && strcmp(action,"restore-legacy") && strcmp(action,"remote") && strcmp(action,"network-test"))return error("400 Bad Request","Unknown action");
+		if(!menu && !menu_edit && !system && strcmp(action,"slot-image") && strcmp(action,"boot") && strcmp(action,"sd") && strcmp(action,"download") && strcmp(action,"flash") && strcmp(action,"firmware-download") && strcmp(action,"firmware-update") && strcmp(action,"rescue-download") && strcmp(action,"rescue-update") && strcmp(action,"backup") && strcmp(action,"network") && strcmp(action,"wifi") && strcmp(action,"migrate") && strcmp(action,"legacy-check") && strcmp(action,"restore-legacy") && strcmp(action,"remote") && strcmp(action,"network-test") && strcmp(action,"shutdown") && strcmp(action,"library-save") && strcmp(action,"library-use") && strcmp(action,"library-delete") && strcmp(action,"backup-library-delete") && strcmp(action,"backup-restore"))return error("400 Bad Request","Unknown action");
 		if(!strcmp(action,"legacy-check") || !strcmp(action,"restore-legacy")){
 			char checked[64],erase[16];
 			if(strcmp(target,"mmcblk0") || !field(body,"cid",cid,sizeof(cid)) || !odr_service_active(cid))return error("403 Forbidden","Service mode is not active for this Recovery SD and receiver");
@@ -1417,8 +1586,23 @@ int main(void)
 		if(!strcmp(action,"remote") && strcmp(target,"up") && strcmp(target,"down") && strcmp(target,"left") &&
 		   strcmp(target,"right") && strcmp(target,"ok") && strcmp(target,"back") && strcmp(target,"info"))
 			return error("400 Bad Request","Select a supported remote button");
+		if(!strcmp(action,"shutdown") && strcmp(target,"poweroff"))
+			return error("400 Bad Request","Confirm shutdown");
 		if(!strcmp(action,"network-test") && strcmp(target,"gateway") && strcmp(target,"internet"))
 			return error("400 Bad Request","Select a supported network test");
+		if((!strcmp(action,"library-save") || !strcmp(action,"library-use") || !strcmp(action,"library-delete")) &&
+		   (strlen(target)!=6 || strspn(target,"abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789")!=6))
+			return error("400 Bad Request","Select a saved image");
+		if(!strcmp(action,"backup-library-delete") && (strlen(target)!=32 || strspn(target,"0123456789abcdef")!=32))
+			return error("400 Bad Request","Select a saved backup");
+		if(!strcmp(action,"backup-restore")){
+			unsigned int index,part;char extra;
+			if(strlen(target)!=32 || strspn(target,"0123456789abcdef")!=32 ||
+			   !field(body,"cid",cid,sizeof(cid)) || strlen(cid)!=32 || strspn(cid,"0123456789abcdef")!=32 ||
+			   !field(body,"slot",slot,sizeof(slot)) || sscanf(slot,"mmcblk%up%u%c",&index,&part,&extra)!=2 || index!=0 || part<5 || part>128 ||
+			   !field(body,"backup-kind",backup_kind,sizeof(backup_kind)) || (strcmp(backup_kind,"image") && strcmp(backup_kind,"settings")))
+				return error("400 Bad Request","Select the saved backup, destination slot and backup type");
+		}
 		if(!strcmp(action,"sd") && (!field(body,"cid",cid,sizeof(cid)) || !field(body,"kind",kind,sizeof(kind)) || (strcmp(kind,"recovery") && strcmp(kind,"recovery-online"))))return error("400 Bad Request","Select a recovery card type and card identity");
 		if(!strcmp(action,"flash") && (!field(body,"cid",cid,sizeof(cid)) || !field(body,"image",kind,sizeof(kind))))return error("400 Bad Request","Select a checked image and receiver storage identity");
 		if((!strcmp(action,"firmware-update") || !strcmp(action,"rescue-update")) && (!field(body,"cid",cid,sizeof(cid)) || strlen(cid)!=32 || strspn(cid,"0123456789abcdef")!=32))return error("400 Bad Request","Confirm receiver storage identity");
@@ -1434,6 +1618,8 @@ int main(void)
 	unsigned char random[16];
 	if (getrandom(random, sizeof(random), 0) != sizeof(random)) { close(lock); return error("500 Internal Server Error", "Cannot create operation identity"); }
 	for (size_t i = 0; i < sizeof(random); i++) snprintf(job_id + 2 * i, 3, "%02x", random[i]);
+	snprintf(restore_slot, sizeof(restore_slot), "%s", slot);
+	snprintf(restore_kind, sizeof(restore_kind), "%s", backup_kind);
 	if(setenv("ODR_JOB_ID",job_id,1)){close(lock);return error("500 Internal Server Error","Cannot prepare operation progress");}
 	int destination=open("/run/odr/job.target",O_WRONLY|O_CREAT|O_TRUNC|O_NOFOLLOW|O_CLOEXEC,0600);
 	if(destination<0){close(lock);return error("500 Internal Server Error","Cannot retain operation destination");}

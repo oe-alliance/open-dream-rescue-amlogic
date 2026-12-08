@@ -10,6 +10,16 @@ Der **Bootmenü-Editor** arbeitet nur im internen GPT-Rettungssystem. Er zeigt d
 
 Die **TV-Werkzeuge** zeigen einen schreibgeschützten Framebuffer-Schnappschuss und eine virtuelle Fernbedienung. Jeder Tastendruck geht einzeln über `/run/odr/remote-request`; die TV-Oberfläche behält Fokus und Bestätigungen. Das Webinterface bringt außerdem ein Web-App-Manifest, PWA-Icons und einen Service-Worker-Shell mit. Eine echte Installation mit Offline-Cache verlangt einen sicheren Kontext (HTTPS oder localhost); über die normale HTTP-Adresse im LAN bleiben Oberfläche, QR-Codes und Kopierknöpfe verfügbar, der Browser registriert den Service Worker dort aber nicht. Das Webinterface zeigt QR-Codes für Hotspot und Heimnetzadresse und bietet Kopierknöpfe für Zugangsdaten und URLs. Im WLAN-Einrichtungsmodus wird die zwischengespeicherte Scanliste mit Signal und Sicherheit angezeigt.
 
+## Bibliothek, Backups und Verlauf
+
+Die **Bildbibliothek** speichert geprüfte Images auf `dreambox-data` (`/data/odr-library`). Jeder Eintrag besteht aus Rootfs, Kernel, DTB, Plan und Manifest mit SHA-256-Prüfsummen. Die Datenpartition wird nur für den jeweiligen Lese- oder Schreibvorgang eingebunden; die Webseite kann sie nicht als Verzeichnis sehen. Ein gespeichertes Image lässt sich später ohne erneuten Download prüfen, in den RAM-Bereich laden und installieren. Die Bibliothek wird nicht auf einer fremden Recovery-SD beschrieben.
+
+Die **Backup-Bibliothek** übernimmt fertige Image- und Einstellungs-Backups (`/data/odr-backups`). Sie lassen sich herunterladen, löschen oder in einen bestätigten GPT-Slot zurückspielen. Ein vollständiges Image-Backup formatiert den Zielslot und prüft anschließend den Kernel; ein Einstellungs-Backup lässt das Image stehen und überschreibt nur die gesicherten Einstellungen. Vor dem Schreiben werden Modell, eMMC-Identität, Slot und Backup-Metadaten geprüft.
+
+Der **Bootmenü-Editor** bietet pro Eintrag Default, Hoch, Runter, Umbenennen und Löschen; die Rohkonfiguration bleibt für Sonderfälle verfügbar. Jede Änderung wird erst nach dem Speichern validiert und geschrieben.
+
+Ein **Shut down**-Knopf ist auf der Recovery-SD verfügbar, damit die Karte nach dem Ausschalten gefahrlos entnommen werden kann. Die letzten 100 Operations-Zusammenfassungen (Zeit, Aktion, Status, Ziel) werden unter `/data/odr-history.tsv` aufbewahrt; vollständige Job-Logs bleiben im RAM.
+
 ## Recovery-WLAN
 
 ODR startet auf One und Two standardmäßig einen eigenen WPA2-Access-Point für den lokalen Zugriff auf das Webinterface. SSID (`ODR-One-…` bzw. `ODR-Two-…`), zufälliges Passwort und Webadresse stehen am HDMI sowie im Webinterface. Der Dienst arbeitet im internen Rescue und auf der Recovery-SD und übernimmt keine WLAN-Konfiguration eines installierten Images.
@@ -26,10 +36,11 @@ Der passende `dhd`-Treiber, die Broadcom-Firmware und die Kalibrierdatei stammen
 
 ## Noch offene Ideen für ODR 1.3
 
-- **Bild- und Backup-Bibliothek:** heruntergeladene Images und Backups dauerhaft auf USB oder `dreambox-data` halten, prüfen, erneut installieren und löschen. Das braucht einen eigenen Schreibpfad für die Datenpartition; v1.2 beschränkt sich bewusst auf flüchtige RAM-Backups.
 - **Mehrere Heimnetze mit Priorität:** gespeicherte Netze nacheinander versuchen, statt nur eines zu speichern.
 - **TV-Safe-Area-Kalibrierung:** Testbild und dauerhaft gespeicherte Ränder für Fernseher mit starkem Overscan.
-- **Recovery-SD herunterfahren:** Wer ODR von der Recovery-SD gestartet hat, soll die Box über einen Button **Shut down** ausschalten können, um danach die Karte zu entnehmen.
+- **Automatischer Boot-Fallback:** nach mehreren fehlgeschlagenen Starts zurück in die Rescue-Umgebung.
+- **Web-Terminal mit TV-PIN:** nur mit Einmal-PIN, Audit und ausdrücklicher Bestätigung; ohne Authentifizierung bleibt es bewusst deaktiviert.
+- **Übersetzungen:** EN/DE/FR/AR für die Weboberfläche.
 
 ## Firmware vor der GPT-Umstellung (ODR 1.0, Build v41)
 

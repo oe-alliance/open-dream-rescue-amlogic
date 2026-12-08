@@ -16,12 +16,13 @@ test('Health, boot menu, TV tools and support bundle render through the shipped 
     });
     return nodes.get(key);
   };
-  for (const name of ['main','support-result','menu-text','device-model','mode-banner','connection','notice']) node(name);
+  for (const name of ['main','support-result','menu-text','device-model','mode-banner','connection','notice','library-list','backup-list','history-list','library-count','backup-count','history-count']) node(name);
   const original = Object.fromEntries(['window','document','location','fetch'].map(key => [key, globalThis[key]]));
   const device = {
     mode:'rescue', model:'dreamtwo', modelLabel:'Dreambox Two', version:'1.2', layout:'gpt', bootProfile:'internal', readOnly:false, token:'session',
     slots:[], wifi:{state:'ready',mode:'sta',ssid:'Home',password:'',address:'192.168.2.10',message:''},
-    capabilities:{support:true,screenshot:true,remote:true,networkTest:true,menuEdit:true,backup:true},
+    capabilities:{support:true,screenshot:true,remote:true,networkTest:true,menuEdit:true,backup:true,library:true,backupLibrary:true,history:true,shutdown:false},
+    slots:[{id:'mmcblk0p5',targetId:'mmcblk0p5',number:5,name:'First image',readOnly:false,bootable:true}],
     health:{uptimeSeconds:7200,load:[0.1,0.2,0.3],temperatureC:41.5,root:{totalBytes:1024*1024*1024,availableBytes:512*1024*1024}},
     bootMenu:{available:true,valid:true,editable:true,source:'/data/bootconfig.txt',error:'',count:2,default:0,timeout:5,entries:[
       {title:'First image',partition:5,recovery:false,default:true},
@@ -38,6 +39,9 @@ test('Health, boot menu, TV tools and support bundle render through the shipped 
     let value;
     if (path.endsWith('overview.cgi')) value = device;
     else if (path.includes('action=menu')) value = {text:menuText};
+    else if (path.includes('action=library')) value = {entries:[{id:'Aa0102',name:'Saved image',model:'two',profile:'modern',bytes:4096,created:1700000000}]};
+    else if (path.includes('action=backup-library')) value = {entries:[{id:'a'.repeat(32),name:'Slot 5 backup',kind:'image',model:'two',bytes:2048,created:1700000000}]};
+    else if (path.includes('action=history')) value = {entries:[{time:'2026-12-08T00:00:00Z',id:'a'.repeat(32),action:'flash',state:'complete',target:'mmcblk0p5'}]};
     else if (path.includes('action=support')) value = {support:{id:'a'.repeat(32),bytes:4096,sha256:'b'.repeat(64)}};
     else if (options.method === 'POST') value = {state:'running',id:'job',action:'remote'};
     else if (path.includes('action=status')) value = {state:'idle',id:'',action:'',log:''};
@@ -71,6 +75,22 @@ test('Health, boot menu, TV tools and support bundle render through the shipped 
     await main.events.click({target:{closest:() => ({dataset:{action:'create-support'}})}});
     assert.match(node('support-result').innerHTML, /Support bundle ready/);
     assert.match(node('support-result').innerHTML, /action=support-file/);
+
+    hash = '#library';
+    await import('../app.mjs?tools=library');
+    await new Promise(resolve => setTimeout(resolve, 15));
+    assert.match(main.innerHTML, /Saved images/);
+    assert.match(main.innerHTML, /Saved backups/);
+    assert.match(node('library-list').innerHTML, /Saved image/);
+    assert.match(node('backup-list').innerHTML, /Slot 5 backup/);
+    assert.match(node('backup-list').innerHTML, /action=backup-library-file/);
+
+    hash = '#history';
+    await import('../app.mjs?tools=history');
+    await new Promise(resolve => setTimeout(resolve, 15));
+    assert.match(main.innerHTML, /Recent operations/);
+    assert.match(node('history-list').innerHTML, /flash/);
+    assert.match(node('history-list').innerHTML, /mmcblk0p5/);
   } finally {
     for (const [key, value] of Object.entries(original)) {
       if (value === undefined) delete globalThis[key]; else globalThis[key] = value;

@@ -8,7 +8,7 @@ PROGRESS = progress.c progress.h
 MODEL = device-model.c firmware-boot.c sha256.c
 
 UI ?= ../sources/ui
-all: odr-device-identity odr-network odr-boot-slot odr-sd-card odr-api odr-kernel-pack odr-image-install odr-image-archive odr-backup odr-firmware-boot odr-nrf52 odr-gpt odr-screenshot odr-menu-edit
+all: odr-device-identity odr-network odr-boot-slot odr-sd-card odr-api odr-kernel-pack odr-image-install odr-image-archive odr-backup odr-firmware-boot odr-nrf52 odr-gpt odr-screenshot odr-menu-edit odr-library odr-restore odr-history
 
 all: odr-system-sd
 test-system-layout: test-system-layout.c system-layout.c system-layout.h
@@ -48,7 +48,7 @@ test-bootconfig: test-bootconfig.c bootconfig.c bootconfig.h
 test-kernel-image: test-kernel-image.c kernel-image.c kernel-image.h $(SHA_SOURCE)
 	$(CC) $(CFLAGS) $(SHA_FLAGS) test-kernel-image.c kernel-image.c $(SHA_SOURCE) $(LDFLAGS) -o $@
 
-check: test-device-identity test-network test-bootconfig test-kernel-image test-ota test-firmware test-nrf52 test-backup-name test-menu-edit
+check: test-device-identity test-network test-bootconfig test-kernel-image test-ota test-firmware test-nrf52 test-backup-name test-menu-edit test-library test-history
 	./test-device-identity
 	./test-network
 	./test-bootconfig
@@ -98,6 +98,21 @@ odr-screenshot: screenshot.c
 
 odr-menu-edit: menu-edit.c config-file.c config-file.h slot-storage.c slot-storage.h layout-check.c layout-check.h $(MODEL) $(SHA_SOURCE)
 	$(CC) $(CFLAGS) $(SHA_FLAGS) menu-edit.c config-file.c slot-storage.c layout-check.c $(MODEL) $(SHA_SOURCE) $(LDFLAGS) -o $@
+
+odr-library: library.c data-store.c data-store.h slot-storage.c slot-storage.h layout-check.c layout-check.h $(MODEL) $(SHA_SOURCE)
+	$(CC) $(CFLAGS) $(SHA_FLAGS) library.c data-store.c slot-storage.c layout-check.c $(MODEL) $(SHA_SOURCE) $(LDFLAGS) -o $@
+
+odr-restore: restore.c slot-storage.c slot-storage.h layout-check.c layout-check.h kernel-image.c kernel-image.h $(MODEL) $(SHA_SOURCE)
+	$(CC) $(CFLAGS) $(SHA_FLAGS) restore.c slot-storage.c layout-check.c kernel-image.c $(MODEL) $(SHA_SOURCE) $(LDFLAGS) -o $@
+
+odr-history: history.c data-store.c data-store.h slot-storage.c slot-storage.h layout-check.c layout-check.h $(MODEL) $(SHA_SOURCE)
+	$(CC) $(CFLAGS) $(SHA_FLAGS) history.c data-store.c slot-storage.c layout-check.c $(MODEL) $(SHA_SOURCE) $(LDFLAGS) -o $@
+
+test-history: odr-history
+	sh test-history.sh ./odr-history
+
+test-library: odr-library
+	sh test-library.sh ./odr-library
 
 test-menu-edit: odr-menu-edit
 	sh test-menu-edit.sh ./odr-menu-edit

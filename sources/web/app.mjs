@@ -117,7 +117,7 @@ function slotCards(operation) {
 }
 function home() {
   if(device.bootProfile==='sd-recovery') {
-    main.innerHTML = `${intro('Recovery SD','Your recovery system is ready.','Internal storage is not mounted automatically.')}<div class="card panel"><h2>Internal eMMC</h2><p><strong>${escape(storageLabel(device))}</strong></p><div class="actions"><a class="button" href="#gpt">Open GPT recovery</a><a class="button secondary" href="#maintenance">Maintenance</a></div></div>${hardware()}`;
+    main.innerHTML = `${intro('Recovery SD','Your recovery system is ready.','Internal storage is not mounted automatically.')}<div class="card panel"><h2>Internal eMMC</h2><p><strong>${escape(storageLabel(device))}</strong></p><div class="actions"><a class="button" href="#gpt">Open GPT recovery</a><a class="button secondary" href="#maintenance">Maintenance</a><button class="secondary" data-action="shutdown"${disabled(!capable('shutdown'))}>Shut down</button></div></div>${hardware()}`;
     return;
   }
   if(device.bootProfile==='internal' && device.layout==='legacy') {
@@ -159,16 +159,16 @@ function install() {
       ? `<div class="card"><h2>Image from your computer</h2><p class="muted">Load the file first. Choose the destination slot in the next step.</p><label class="dropzone"><strong>Choose file</strong><span class="muted">Modern community images and legacy DreamOS images</span><input id="image-file" type="file" accept=".tar,.xz,.bz2,.gz,.zip" aria-label="Choose an image file"${disabled(!capable('upload'))}></label><p class="small muted">${demo ? 'This preview uses the file selection only. It does not transfer or validate the image.' : 'ZIP packages and compressed root filesystem archives are checked before choosing a slot.'}</p></div>`
       : cataloguePage();
   } else if (currentStep === 2) {
-    body = `<div class="summary"><strong>${escape(image.name)}</strong><p class="small">${demo ? 'Selected for preview' : 'Image checked'} · ${escape(device.modelLabel)} · ${image.profile === 'legacy' ? 'DreamOS' : 'Modern'}</p></div><h2>Where should the image go?</h2><p class="muted">Only the selected slot will be replaced. Other images remain unchanged.</p>${slotCards('select-slot')}<div class="actions"><button class="secondary" data-action="image-back">Different image</button><button data-action="review"${disabled(!selectedSlot)}>Review selection</button></div>`;
+    body = `<div class="summary"><strong>${escape(image.name)}</strong><p class="small">${demo ? 'Selected for preview' : 'Image checked'} · ${escape(device.modelLabel)} · ${image.profile === 'legacy' ? 'DreamOS' : 'Modern'}</p></div><h2>Where should the image go?</h2><p class="muted">Only the selected slot will be replaced. Other images remain unchanged.</p>${slotCards('select-slot')}<div class="actions">${capable('library')?`<button class="secondary" data-action="library-save"${disabled(demo)}>Save to library</button>`:''}<button class="secondary" data-action="image-back">Different image</button><button data-action="review"${disabled(!selectedSlot)}>Review selection</button></div>`;
   } else {
     const slot = requireSlot(device, selectedSlot, 'flash');
-    body = `<div class="card"><h2>Review your selection</h2><div class="row"><span class="muted">Image</span><strong>${escape(image.name)}</strong></div><div class="row"><span class="muted">Destination</span><strong>${legacyTarget(device)?'Internal image':`Slot ${slot.number} · ${escape(slot.name)}`}</strong></div><div class="warning">${legacyTarget(device)?'Installation replaces the internal image and its settings. The data and recovery partitions are preserved.':`Installation replaces the current image and settings in slot ${slot.number}.`}</div><label class="check"><input id="overwrite-check" type="checkbox">${legacyTarget(device)?'I want to replace the internal image.':`I want to overwrite slot ${slot.number} only.`}</label><div class="actions">${legacyTarget(device)?'<button class="secondary" data-action="image-back">Different image</button>':'<button class="secondary" data-action="slot-back">Different slot</button>'}<button data-action="flash-plan"${disabled(!capable('flash'))}>${demo ? 'Preview plan' : 'Install image'}</button></div><div id="plan-result" aria-live="polite"></div></div>`;
+    body = `<div class="card"><h2>Review your selection</h2><div class="row"><span class="muted">Image</span><strong>${escape(image.name)}</strong></div><div class="row"><span class="muted">Destination</span><strong>${legacyTarget(device)?'Internal image':`Slot ${slot.number} · ${escape(slot.name)}`}</strong></div><div class="warning">${legacyTarget(device)?'Installation replaces the internal image and its settings. The data and recovery partitions are preserved.':`Installation replaces the current image and settings in slot ${slot.number}.`}</div><label class="check"><input id="overwrite-check" type="checkbox">${legacyTarget(device)?'I want to replace the internal image.':`I want to overwrite slot ${slot.number} only.`}</label><div class="actions">${legacyTarget(device)?'<button class="secondary" data-action="image-back">Different image</button>':'<button class="secondary" data-action="slot-back">Different slot</button>'}${capable('library')?`<button class="secondary" data-action="library-save"${disabled(demo)}>Save to library</button>`:''}<button data-action="flash-plan"${disabled(!capable('flash'))}>${demo ? 'Preview plan' : 'Install image'}</button></div><div id="plan-result" aria-live="polite"></div></div>`;
   }
   main.innerHTML = `${back()}${intro('Install an image',legacyTarget(device) ? 'Install the internal image.' : source === 'upload' ? 'Your image. Your slot.' : 'Find a new image.',legacyTarget(device)?'Load the image and confirm installation.':'Load the file, choose a slot, review your selection.')}<section class="panel">${steps()}${body}</section>`;
 }
 function maintenance() {
   main.innerHTML = `${back()}${intro('Maintenance','Prepare and recover your box.','Update firmware, prepare recovery media and manage the storage layout.')}
-    <div class="maintenance"><article class="card"><span class="icon" aria-hidden="true">↔</span><h2>Ethernet settings</h2><p>Choose the link speed or use automatic fallback if DHCP is unavailable.</p><button class="secondary" data-action="network">Network settings</button></article><article class="card"><span class="icon" aria-hidden="true">↻</span><h2>Device firmware</h2><p>Update Open Dream Rescue, the bootloader and the front processor.</p><button class="secondary" data-action="firmware">View firmware</button></article><article class="card"><span class="icon" aria-hidden="true">▤</span><h2>Recovery SD card</h2><p>Create a dedicated Recovery SD that starts ODR independently of internal storage.</p><button class="secondary" data-action="sd">Prepare SD card</button></article>${device.bootProfile === 'sd-recovery' ? '<article class="card"><span class="icon" aria-hidden="true">⊞</span><h2>Storage & image slots</h2><p>Check the current partition table, including a GPT that needs repair.</p><button class="secondary" data-action="gpt">Open GPT recovery</button></article>' : ''}<article class="card"><span class="icon" aria-hidden="true">↥</span><h2>Backups & diagnostics</h2><p>Save an installed image or its settings to your computer.</p><button class="secondary" data-action="backup">Create a backup</button></article><article class="card"><span class="icon" aria-hidden="true">♥</span><h2>System health</h2><p>Check memory, uptime, the boot menu and the network path.</p><a class="button secondary" href="#health">Open system</a></article><article class="card"><span class="icon" aria-hidden="true">▦</span><h2>Boot menu</h2><p>Review the U-Boot menu, change its default entry or edit the raw configuration.</p><a class="button secondary" href="#bootmenu">Edit boot menu</a></article><article class="card"><span class="icon" aria-hidden="true">▣</span><h2>TV screen & remote</h2><p>See the framebuffer and send a remote button from this browser.</p><a class="button secondary" href="#tv">Open TV tools</a></article><article class="card"><span class="icon" aria-hidden="true">✚</span><h2>Support bundle</h2><p>Collect logs, network state and versions into one download for support.</p><a class="button secondary" href="#support">Create support bundle</a></article></div>
+    <div class="maintenance"><article class="card"><span class="icon" aria-hidden="true">↔</span><h2>Ethernet settings</h2><p>Choose the link speed or use automatic fallback if DHCP is unavailable.</p><button class="secondary" data-action="network">Network settings</button></article><article class="card"><span class="icon" aria-hidden="true">↻</span><h2>Device firmware</h2><p>Update Open Dream Rescue, the bootloader and the front processor.</p><button class="secondary" data-action="firmware">View firmware</button></article><article class="card"><span class="icon" aria-hidden="true">▤</span><h2>Recovery SD card</h2><p>Create a dedicated Recovery SD that starts ODR independently of internal storage.</p><button class="secondary" data-action="sd">Prepare SD card</button></article>${device.bootProfile === 'sd-recovery' ? '<article class="card"><span class="icon" aria-hidden="true">⊞</span><h2>Storage & image slots</h2><p>Check the current partition table, including a GPT that needs repair.</p><button class="secondary" data-action="gpt">Open GPT recovery</button></article>' : ''}<article class="card"><span class="icon" aria-hidden="true">↥</span><h2>Backups & diagnostics</h2><p>Save an installed image or its settings to your computer.</p><button class="secondary" data-action="backup">Create a backup</button></article><article class="card"><span class="icon" aria-hidden="true">▤</span><h2>Image library</h2><p>Keep checked images on the data partition and install them later without a download.</p><a class="button secondary" href="#library">Open image library</a></article><article class="card"><span class="icon" aria-hidden="true">♥</span><h2>System health</h2><p>Check memory, uptime, the boot menu and the network path.</p><a class="button secondary" href="#health">Open system</a></article><article class="card"><span class="icon" aria-hidden="true">▦</span><h2>Boot menu</h2><p>Review the U-Boot menu, change its default entry or edit the raw configuration.</p><a class="button secondary" href="#bootmenu">Edit boot menu</a></article><article class="card"><span class="icon" aria-hidden="true">▣</span><h2>TV screen & remote</h2><p>See the framebuffer and send a remote button from this browser.</p><a class="button secondary" href="#tv">Open TV tools</a></article><article class="card"><span class="icon" aria-hidden="true">✚</span><h2>Support bundle</h2><p>Collect logs, network state and versions into one download for support.</p><a class="button secondary" href="#support">Create support bundle</a></article></div>
     ${demo ? '<details class="hint"><summary>Preview scenarios</summary><div class="actions"><button class="secondary" data-action="scenario-gpt">GPT · 6 Slots</button><button class="secondary" data-action="scenario-legacy">Legacy</button><button class="secondary" data-action="toggle-sd">Insert/remove sample SD</button></div></details>' : ''}`;
 }
 function healthPage() {
@@ -176,10 +176,75 @@ function healthPage() {
   const storage = device.hardware?.storage || [];
   const menu = device.bootMenu;
   main.innerHTML = `${back()}${intro('System · Health','Know the state of the rescue.','Read-only checks for memory, storage, the boot menu and the network.')}
-    <div class="grid health-grid"><div>${healthCard(false)}</div>${networkTestCard()}<section class="card panel"><h2>Quick actions</h2><div class="actions vertical"><a class="button secondary" href="#support">Create support bundle</a><a class="button secondary" href="#bootmenu">Review boot menu</a><a class="button secondary" href="#tv">Open TV tools</a></div><p class="small muted"><a href="./cgi-bin/diagnostics.cgi">Open live text diagnostics</a></p></section></div>
+    <div class="grid health-grid"><div>${healthCard(false)}</div>${networkTestCard()}<section class="card panel"><h2>Quick actions</h2><div class="actions vertical"><a class="button secondary" href="#support">Create support bundle</a><a class="button secondary" href="#bootmenu">Review boot menu</a><a class="button secondary" href="#tv">Open TV tools</a><a class="button secondary" href="#library">Open library</a><a class="button secondary" href="#history">Operation history</a></div><p class="small muted"><a href="./cgi-bin/diagnostics.cgi">Open live text diagnostics</a></p></section></div>
     <section class="card panel"><h2>Network interfaces</h2>${network.length ? network.map(item => `<div class="row"><div><strong>${item.wireless ? 'WLAN' : 'LAN'} · ${escape(item.name)}</strong><small>${escape(item.state)}${item.name === 'eth0' && device.ethernet?.speed ? ` · ${device.ethernet.speed} Mbit/s` : ''}</small></div><span>${escape(item.mac)}<br>${item.addresses.map(escape).join('<br>') || 'No IP address'}</span></div>`).join('') : '<p class="muted">No network interface was reported.</p>'}</section>
     <section class="card panel"><h2>Storage</h2>${storage.length ? storage.map(item => `<div class="row"><strong>${item.type === 'MMC' ? 'eMMC' : 'SD card'}</strong><span>${escape(item.name || item.id)} · ${bytes(item.bytes)}</span></div>`).join('') : '<p class="muted">No storage device was reported.</p>'}<div class="row"><strong>Boot menu</strong><span>${menu?.available ? menu.valid ? `${menu.count} entries, default ${menu.default + 1}, timeout ${menu.timeout}s` : 'Invalid configuration' : 'No internal menu snapshot'}</span></div></section>
     ${hardware()}`;
+}
+function historyPage() {
+  if (demo || !capable('history')) return unavailable('Operation history');
+  main.innerHTML = `${back()}${intro('System · History','Recent operations.','The last recovery summaries are kept on the data partition, so they survive a rescue restart. Full job logs remain in RAM only.')}
+    <section class="card panel"><div class="card-head"><h2>Recent operations</h2><span class="tag neutral" id="history-count">Loading…</span></div><div id="history-list" role="status"><p class="loading">Reading operation history…</p></div></section>`;
+  void loadHistory();
+}
+async function loadHistory() {
+  const list = document.querySelector('#history-list');
+  try {
+    const response = await fetch('./cgi-bin/api.cgi?action=history', {cache:'no-store',signal:AbortSignal.timeout(20000)});
+    const result = await response.json();
+    if (!response.ok || !Array.isArray(result.entries)) throw Error(result.error || 'Operation history is unavailable.');
+    const count = document.querySelector('#history-count');
+    if (count) count.textContent = `${result.entries.length} entries`;
+    if (!list) return;
+    if (!result.entries.length) { list.innerHTML = '<p class="muted">No operations have been recorded yet.</p>'; return; }
+    list.innerHTML = `<div class="library-list">${result.entries.slice().reverse().map(entry => `<div class="library-row"><div class="library-copy"><strong>${escape(entry.action)}</strong><small>${escape(entry.time)} · ${escape(entry.target || 'no target')}</small></div><span class="tag ${entry.state === 'failed' ? 'warn' : entry.state === 'complete' ? 'ok' : 'neutral'}">${escape(entry.state)}</span></div>`).join('')}</div>`;
+  } catch (error) {
+    if (list) list.innerHTML = `<p class="warning">${escape(error.message)}</p>`;
+  }
+}
+function libraryPage() {
+  if (demo || !capable('library')) return unavailable('Image library');
+  main.innerHTML = `${back()}${intro('Maintenance · Library','Keep checked images and backups ready.','Save checked images on the internal data partition and download or restore a backup without another transfer. The data partition is mounted only for the library operation.')}
+    <section class="card panel"><div class="card-head"><h2>Saved images</h2><span class="tag neutral" id="library-count">Loading…</span></div><div id="library-list" role="status"><p class="loading">Reading the image library…</p></div></section>
+    <section class="card panel"><div class="card-head"><h2>Saved backups</h2><span class="tag neutral" id="backup-count">Loading…</span></div><div id="backup-list" role="status"><p class="loading">Reading the backup library…</p></div></section>
+    <section class="card panel"><h2>How it works</h2><p class="muted small">Only checked image components and completed backups are saved. Each component is verified before it is used again. A saved image still needs enough free rescue RAM when you select <strong>Install</strong>.</p><p class="small muted">A full-image restore reformats the selected slot. A settings restore keeps the image and overwrites only the saved settings. A recovery SD remains a good precaution.</p></section>`;
+  void loadLibrary();
+  void loadBackups();
+}
+async function loadLibrary() {
+  const list = document.querySelector('#library-list');
+  try {
+    const response = await fetch('./cgi-bin/api.cgi?action=library', {cache:'no-store',signal:AbortSignal.timeout(20000)});
+    const result = await response.json();
+    if (!response.ok || !Array.isArray(result.entries)) throw Error(result.error || 'The image library is unavailable.');
+    const count = document.querySelector('#library-count');
+    if (count) count.textContent = `${result.entries.length} saved`;
+    if (!list) return;
+    if (!result.entries.length) { list.innerHTML = '<p class="muted">No images are saved yet. After an upload or download is checked, use <strong>Save to library</strong>.</p>'; return; }
+    list.innerHTML = `<div class="library-list">${result.entries.map(entry => `<div class="library-row"><div class="library-copy"><strong>${escape(entry.name)}</strong><small>${escape(entry.model === 'one' ? 'Dreambox One' : 'Dreambox Two')} · ${entry.profile === 'legacy' ? 'DreamOS' : 'Modern'} · ${shortBytes(entry.bytes)}${entry.created ? ' · ' + new Date(entry.created * 1000).toLocaleDateString() : ''}</small></div><div class="library-actions"><button class="secondary" data-action="library-use" data-id="${escape(entry.id)}"${disabled(demo || device.readOnly)}>Install</button><button class="secondary danger-text" data-action="library-delete" data-id="${escape(entry.id)}"${disabled(demo || device.readOnly)}>Delete</button></div></div>`).join('')}</div>`;
+  } catch (error) {
+    if (list) list.innerHTML = `<p class="warning">${escape(error.message)}</p>`;
+  }
+}
+async function loadBackups() {
+  const list = document.querySelector('#backup-list');
+  if (!capable('backupLibrary')) {
+    if (list) list.innerHTML = '<p class="muted">The backup library is not available in this rescue session.</p>';
+    return;
+  }
+  try {
+    const response = await fetch('./cgi-bin/api.cgi?action=backup-library', {cache:'no-store',signal:AbortSignal.timeout(20000)});
+    const result = await response.json();
+    if (!response.ok || !Array.isArray(result.entries)) throw Error(result.error || 'The backup library is unavailable.');
+    const count = document.querySelector('#backup-count');
+    if (count) count.textContent = `${result.entries.length} saved`;
+    if (!list) return;
+    if (!result.entries.length) { list.innerHTML = '<p class="muted">No backups are saved yet. Create one in Maintenance → Backups &amp; diagnostics.</p>'; return; }
+    const slots = orderedSlots(device.slots).filter(slot => !slot.readOnly);
+    list.innerHTML = `<div class="library-list">${result.entries.map(entry => { const targetSlots = entry.slot ? slots.filter(slot => (slot.targetId || slot.id) === entry.slot) : slots; return `<div class="library-row backup-row"><div class="library-copy"><strong>${escape(entry.name)}</strong><small>${entry.kind === 'image' ? 'Full image' : 'Settings only'} · ${escape(entry.model === 'one' ? 'Dreambox One' : 'Dreambox Two')}${entry.slot ? ' · ' + escape(entry.slot) : ''} · ${shortBytes(entry.bytes)}${entry.created ? ' · ' + new Date(entry.created * 1000).toLocaleDateString() : ''}</small></div><div class="library-actions backup-actions"><a class="button secondary" href="./cgi-bin/api.cgi?action=backup-library-file&amp;id=${encodeURIComponent(entry.id)}" download>Download</a>${targetSlots.length ? `<select data-backup-slot="${escape(entry.id)}" aria-label="Destination slot for ${escape(entry.name)}">${targetSlots.map(slot => `<option value="${escape(slot.targetId || slot.id)}">Slot ${slot.number} · ${escape(slot.name)}</option>`).join('')}</select><button class="secondary" data-action="backup-restore" data-id="${escape(entry.id)}" data-kind="${escape(entry.kind)}"${disabled(demo || device.readOnly)}>Restore</button>` : ''}<button class="secondary danger-text" data-action="backup-library-delete" data-id="${escape(entry.id)}"${disabled(demo || device.readOnly)}>Delete</button></div></div>`; }).join('')}</div>`;
+  } catch (error) {
+    if (list) list.innerHTML = `<p class="warning">${escape(error.message)}</p>`;
+  }
 }
 function supportPage() {
   if (!capable('support')) return unavailable('Support bundle');
@@ -193,23 +258,93 @@ function tvPage() {
     <div class="grid tv-grid"><section class="card panel"><div class="card-head"><h2>TV screen</h2><span class="tag neutral">${shot ? 'Live' : 'Unavailable'}</span></div>${shot ? `<img id="tv-shot" class="tv-shot" src="./cgi-bin/api.cgi?action=screenshot&amp;t=${screenshotNonce}" alt="Current Open Dream Rescue television screen"><div class="actions"><button class="secondary" data-action="tv-refresh">Refresh screen</button></div>` : '<p class="warning">The framebuffer is not available in this rescue session.</p>'}</section>
     <section class="card panel"><h2>Virtual remote</h2><p class="muted small">Buttons act on the same focus and confirmation rules as the physical remote. OK never repeats.</p><div class="remote-pad"><button class="secondary" data-action="remote" data-key="up"${disabled(!remote)} aria-label="Up">↑</button><button class="secondary" data-action="remote" data-key="left"${disabled(!remote)} aria-label="Left">←</button><button data-action="remote" data-key="ok"${disabled(!remote)}>OK</button><button class="secondary" data-action="remote" data-key="right"${disabled(!remote)} aria-label="Right">→</button><button class="secondary" data-action="remote" data-key="down"${disabled(!remote)} aria-label="Down">↓</button><button class="secondary" data-action="remote" data-key="back"${disabled(!remote)}>Back</button><button class="secondary" data-action="remote" data-key="info"${disabled(!remote)}>Info</button></div><p class="small muted" id="remote-status">Ready.</p></section></div>`;
 }
+function menuParts(value) {
+  const lines = String(value ?? '').replace(/\r\n?/g, '\n').split('\n');
+  const top = [], sections = [];
+  let current = null;
+  for (const line of lines) {
+    if (/^\s*\[[^\]]+\]\s*$/.test(line)) {
+      current = {title: line.trim().slice(1, -1), lines: [line]};
+      sections.push(current);
+    } else if (current) current.lines.push(line);
+    else top.push(line);
+  }
+  return {top, sections};
+}
+function menuCompose(parts) {
+  return [...parts.top, ...parts.sections.flatMap(section => section.lines)].join('\n').replace(/\n{3,}/g, '\n\n').replace(/\s+$/, '') + '\n';
+}
+function menuDefault(parts) {
+  for (const line of parts.top) {
+    const match = line.match(/^\s*default\s*=\s*(\d+)\s*$/);
+    if (match) return Number(match[1]);
+  }
+  return 0;
+}
+function menuSetDefault(parts, index) {
+  let found = false;
+  parts.top = parts.top.map(line => {
+    if (/^\s*default\s*=/.test(line)) { found = true; return `default=${index}`; }
+    return line;
+  });
+  if (!found) parts.top.unshift(`default=${index}`);
+}
+async function fetchMenuText() {
+  const response = await fetch('./cgi-bin/api.cgi?action=menu', {cache:'no-store'});
+  const result = await response.json();
+  if (!response.ok || typeof result.text !== 'string') throw Error(result.error || 'The boot menu could not be read.');
+  return result.text;
+}
+async function editMenu(operation, index) {
+  try {
+    if (menuDraft === null) menuDraft = await fetchMenuText();
+    const parts = menuParts(menuDraft);
+    if (index < 0 || index >= parts.sections.length) throw Error('That menu entry no longer exists. Reload the menu.');
+    if (operation === 'default') {
+      menuSetDefault(parts, index);
+    } else if (operation === 'up' || operation === 'down') {
+      const target = operation === 'up' ? index - 1 : index + 1;
+      if (target < 0 || target >= parts.sections.length) return;
+      const current = menuDefault(parts);
+      [parts.sections[index], parts.sections[target]] = [parts.sections[target], parts.sections[index]];
+      if (current === index) menuSetDefault(parts, target);
+      else if (current === target) menuSetDefault(parts, index);
+    } else if (operation === 'rename') {
+      const title = await askText('Rename boot entry', 'Use a short name without square brackets. It is written only to the boot menu.', parts.sections[index].title, 'Rename');
+      if (title === null) return;
+      if (!title || /[\[\]]/.test(title)) throw Error('Enter a non-empty title without square brackets.');
+      parts.sections[index].title = title;
+      parts.sections[index].lines[0] = `[${title}]`;
+    } else if (operation === 'delete') {
+      if (parts.sections.length <= 1) throw Error('The boot menu needs at least one entry.');
+      if (!await confirm('Delete this boot entry?', `Remove "${parts.sections[index].title}" from the boot menu? The installed image stays on disk.`, 'Delete entry')) return;
+      const current = menuDefault(parts);
+      parts.sections.splice(index, 1);
+      let next = current;
+      if (index < current) next--;
+      if (index === current || next >= parts.sections.length) next = 0;
+      menuSetDefault(parts, Math.max(0, next));
+    } else throw Error('Unsupported menu edit.');
+    menuDraft = menuCompose(parts);
+    const area = document.querySelector('#menu-text');
+    if (area) { area.value = menuDraft; area.disabled = false; }
+    notify('Menu changed locally. Review it, then press Save boot menu.');
+  } catch (error) { notify(error.message); }
+}
 function bootMenuPage() {
   const menu = device.bootMenu;
   if (!capable('menuEdit') || !menu) return unavailable('Boot menu editor');
   const entries = menu.available && Array.isArray(menu.entries) ? menu.entries : [];
   if (demo && menuDraft === null) menuDraft = `default=${menu.default || 0}\ntimeout=${menu.timeout || 5}\n${entries.map(entry => `[${entry.title}]\ncmd=ext4load mmc 1:${entry.partition || 5} 1080000 /boot/kernel.img;bootm 1080000;\narg=\${bootargs} root=/dev/mmcblk0p${entry.partition || 5} rootwait rw\n`).join('')}`;
   const ready = menu.available && menu.valid;
-  main.innerHTML = `${back()}${intro('System · Boot menu','Control the first menu.','The first bootable image is the default. Edit the raw U-Boot configuration for titles, order, timeout and custom entries; ODR validates it and keeps a copy of the previous menu.')}
-    <div class="grid menu-grid"><section class="card panel"><div class="card-head"><h2>Current menu</h2><span class="tag ${ready ? 'ok' : 'warn'}">${ready ? `${menu.count} entries` : menu.available ? 'Invalid' : 'Not available'}</span></div>${menu.available && menu.error ? `<p class="warning">${escape(menu.error)}</p>` : ''}${entries.length ? `<div class="menu-list">${entries.map((entry, index) => `<div class="menu-entry"><span class="slot-number">${index + 1}</span><div><strong>${escape(entry.title)}</strong><small>${entry.recovery ? 'Dreambox Recovery' : entry.partition ? `/dev/mmcblk0p${entry.partition}` : 'Custom entry'}${entry.default ? ' · default' : ''}</small></div></div>`).join('')}</div>` : '<p class="muted">No boot menu snapshot is available. Use Repair boot menu to rebuild it from the installed images.</p>'}<div class="actions"><button class="secondary" data-action="menu-preview">Repair boot menu</button></div></section>
+  main.innerHTML = `${back()}${intro('System · Boot menu','Control the first menu.','The first bootable image is the default. Use the row buttons for the common changes, or edit the raw U-Boot configuration for custom entries. ODR validates every save and keeps a copy of the previous menu.')}
+    <div class="grid menu-grid"><section class="card panel"><div class="card-head"><h2>Current menu</h2><span class="tag ${ready ? 'ok' : 'warn'}">${ready ? `${menu.count} entries` : menu.available ? 'Invalid' : 'Not available'}</span></div>${menu.available && menu.error ? `<p class="warning">${escape(menu.error)}</p>` : ''}${entries.length ? `<div class="menu-list">${entries.map((entry, index) => `<div class="menu-entry"><span class="slot-number">${index + 1}</span><div class="menu-entry-copy"><strong>${escape(entry.title)}</strong><small>${entry.recovery ? 'Dreambox Recovery' : entry.partition ? `/dev/mmcblk0p${entry.partition}` : 'Custom entry'}${entry.default ? ' · default' : ''}</small></div><div class="menu-entry-actions"><button type="button" class="secondary menu-mini" data-action="menu-default" data-index="${index}"${entry.default ? ' disabled title="Already the default"' : ''}>Default</button><button type="button" class="secondary menu-mini" data-action="menu-up" data-index="${index}"${index === 0 ? ' disabled' : ''} aria-label="Move up">↑</button><button type="button" class="secondary menu-mini" data-action="menu-down" data-index="${index}"${index === entries.length - 1 ? ' disabled' : ''} aria-label="Move down">↓</button><button type="button" class="secondary menu-mini" data-action="menu-rename" data-index="${index}">Rename</button><button type="button" class="secondary menu-mini danger-text" data-action="menu-delete" data-index="${index}">Delete</button></div></div>`).join('')}</div>` : '<p class="muted">No boot menu snapshot is available. Use Repair boot menu to rebuild it from the installed images.</p>'}<div class="actions"><button class="secondary" data-action="menu-preview">Repair boot menu</button></div></section>
     <section class="card panel"><h2>Raw configuration</h2><p class="muted small">Advanced: one <code>[title]</code> section per entry, exactly one <code>cmd=</code> line in each. Default and timeout are checked before writing.</p><form id="menu-form"><label class="form-row">bootconfig.txt<textarea id="menu-text" name="text" rows="18" spellcheck="false" disabled placeholder="Loading the boot menu...">${menuDraft === null ? '' : escape(menuDraft)}</textarea></label><div class="actions"><button${disabled(demo || !ready)}>Save boot menu</button><button type="button" class="secondary" data-action="menu-reload">Reload</button></div></form><p class="warning">Saving changes the startup menu. The installed images are not modified. Keep a recovery SD ready.</p></section></div>`;
   if (!demo) void loadMenuText();
 }
 async function loadMenuText() {
   try {
-    const response = await fetch('./cgi-bin/api.cgi?action=menu', {cache:'no-store'});
-    const result = await response.json();
-    if (!response.ok || typeof result.text !== 'string') throw Error(result.error || 'The boot menu could not be read.');
-    menuDraft = result.text;
+    menuDraft = await fetchMenuText();
     const area = document.querySelector('#menu-text');
     if (area) { area.value = menuDraft; area.disabled = false; }
   } catch (error) {
@@ -256,7 +391,7 @@ async function refreshFirmware() {
 }
 function backupPage() {
   if (demo || !capable('backup')) return unavailable('Image and settings backups');
-  main.innerHTML=`${back()}${intro('Maintenance · Backups','Keep a copy of your image.','Choose an installed image, create a backup and download it to your computer.')}<form id="backup-form" class="card panel"><label class="form-row">Image slot<select name="backup-target" required>${orderedSlots(device.slots).map(slot=>`<option value="${escape(slot.targetId || slot.id)}">Slot ${slot.number} · ${escape(slot.name)}</option>`).join('')}</select></label><div class="catalog"><label><input type="radio" name="backup-kind" value="image" checked><span><strong>Complete image</strong><small>Back up the selected image and its settings.</small></span></label><label><input type="radio" name="backup-kind" value="settings"><span><strong>Settings only</strong><small>Back up receiver, channel and network settings.</small></span></label></div><p class="hint">The backup is kept temporarily in the rescue system. Download it before restarting. Creating another backup replaces the previous copy.</p><div class="actions"><button${disabled(!device.slots.length)}>Create backup</button></div></form>`;
+  main.innerHTML=`${back()}${intro('Maintenance · Backups','Keep a copy of your image.','Choose an installed image, create a backup and download it to your computer. The completed backup is also kept in the backup library when the internal data partition is available.')}<form id="backup-form" class="card panel"><label class="form-row">Image slot<select name="backup-target" required>${orderedSlots(device.slots).map(slot=>`<option value="${escape(slot.targetId || slot.id)}">Slot ${slot.number} · ${escape(slot.name)}</option>`).join('')}</select></label><div class="catalog"><label><input type="radio" name="backup-kind" value="image" checked><span><strong>Complete image</strong><small>Back up the selected image and its settings.</small></span></label><label><input type="radio" name="backup-kind" value="settings"><span><strong>Settings only</strong><small>Back up receiver, channel and network settings.</small></span></label></div><p class="hint">The backup is kept in the rescue system for download and in the backup library for a later restore. Creating another backup replaces the temporary download copy, but saved library entries stay until you delete them.</p><div class="actions"><button${disabled(!device.slots.length)}>Create backup</button><a class="button secondary" href="#library">Open backup library</a></div></form>`;
 }
 function sdPage() {
   if (!capable('sd')) return unavailable('Recovery SD card');
@@ -299,6 +434,18 @@ async function confirm(title, text, accept) {
   dialog.showModal();
   return new Promise(resolve => dialog.addEventListener('close',()=>resolve(dialog.returnValue==='confirm'),{once:true}));
 }
+async function askText(title, text, value, accept = 'Save') {
+  const dialog = document.querySelector('#text-dialog');
+  const input = document.querySelector('#text-dialog-input');
+  document.querySelector('#text-dialog-title').textContent = title;
+  document.querySelector('#text-dialog-body').textContent = text;
+  document.querySelector('#text-dialog-accept').textContent = accept;
+  input.value = value || '';
+  dialog.returnValue = '';
+  dialog.showModal();
+  input.focus();
+  return new Promise(resolve => dialog.addEventListener('close',()=>resolve(dialog.returnValue==='accept'?input.value.trim():null),{once:true}));
+}
 async function startInstall(kind) {
   if(location.hash==='#system-sd')sessionStorage.setItem('odr-system-source','yes');
   else sessionStorage.removeItem('odr-system-source');
@@ -318,9 +465,9 @@ function readyImage(nextImage) { selectDestination(nextImage);install(); }
 function render() {
   if (!device) return;
   const route = location.hash.slice(1) || 'home';
-  const section = ['home','install'].includes(route) ? '#home' : ['health','support','tv','bootmenu'].includes(route) ? '#health' : '#maintenance';
+  const section = ['home','install'].includes(route) ? '#home' : ['health','support','tv','bootmenu','library','history'].includes(route) ? '#health' : '#maintenance';
   document.querySelectorAll('nav a').forEach(link => link.setAttribute('aria-current',link.hash === section?'page':'false'));
-  ({home,install,maintenance,firmware,network:networkPage,backup:backupPage,sd:sdPage,'system-sd':systemSD,gpt:gptPage,job:jobPage,health:healthPage,support:supportPage,tv:tvPage,bootmenu:bootMenuPage}[route] || home)();
+  ({home,install,maintenance,firmware,network:networkPage,backup:backupPage,sd:sdPage,'system-sd':systemSD,gpt:gptPage,job:jobPage,health:healthPage,support:supportPage,tv:tvPage,bootmenu:bootMenuPage,library:libraryPage,history:historyPage}[route] || home)();
   const rail = route === 'home' ? main.querySelector('.workspace-rail') : null;
   if (['home','maintenance','network'].includes(route)) {
     if (route === 'home') {
@@ -415,6 +562,39 @@ main.addEventListener('click',async event=>{
       if(await confirm(forget?'Forget the home network?':'Use the ODR hotspot?',forget?'Remove the saved Wi-Fi network and restart the ODR hotspot? This page disconnects.':'Leave your home network and restart the ODR hotspot? This page disconnects. Reconnect to the ODR Wi-Fi shown on the TV.',forget?'Forget network':'Use hotspot'))
         await startJob({action:'wifi',target:forget?'forget':'ap',confirmed:'yes'});
     }
+    else if(action==='library-use' || action==='library-delete'){
+      const id=button.dataset.id||'';
+      if(!/^[A-Za-z0-9]{6}$/.test(id))throw Error('Choose a saved image from the library.');
+      if(action==='library-delete'){
+        if(!await confirm('Delete this saved image?','Remove the checked image from the data partition? Installed slots are not changed.','Delete image'))return;
+        await startJob({action:'library-delete',target:id,confirmed:'yes'});
+      } else {
+        await startJob({action:'library-use',target:id,confirmed:'yes'});
+      }
+    }
+    else if(action==='backup-library-delete'){
+      const id=button.dataset.id||'';
+      if(!/^[0-9a-f]{32}$/.test(id))throw Error('Choose a saved backup.');
+      if(!await confirm('Delete this saved backup?','Remove the backup from the data partition? Installed slots are not changed.','Delete backup'))return;
+      await startJob({action:'backup-library-delete',target:id,confirmed:'yes'});
+    }
+    else if(action==='backup-restore'){
+      const id=button.dataset.id||'';
+      const kind=button.dataset.kind||'';
+      if(!/^[0-9a-f]{32}$/.test(id) || !['image','settings'].includes(kind))throw Error('Choose a saved backup.');
+      const select=document.querySelector(`select[data-backup-slot="${id}"]`);
+      const slot=select?.value;
+      const mmc=(device.hardware?.storage||[]).find(item=>item.type==='MMC'&&item.id==='mmcblk0');
+      if(!slot || !mmc?.cid)throw Error('Choose a destination slot.');
+      const label=select.options[select.selectedIndex]?.textContent || slot;
+      if(!await confirm(kind==='image'?'Restore this full image?':'Restore these settings?',kind==='image'?`${label} will be reformatted and replaced by the backup. The other slots are unchanged. Keep the power connected.`:`${label} keeps its image; only the saved settings are overwritten. Keep the power connected.`,'Restore backup'))
+        return;
+      await startJob({action:'backup-restore',target:id,slot,'backup-kind':kind,cid:mmc.cid,confirmed:'yes'});
+    }
+    else if(action==='library-save'){
+      if(!image?.id)throw Error('Check an image before saving it to the library.');
+      await startJob({action:'library-save',target:image.id,confirmed:'yes'});
+    }
     else if(action==='create-support'){
       if(demo || !capable('support'))throw Error('Support bundles require the rescue system.');
       const result=document.querySelector('#support-result');
@@ -445,8 +625,17 @@ main.addEventListener('click',async event=>{
       const status=document.querySelector('#remote-status');
       if(status)status.textContent=`Sent: ${key.toUpperCase()}.`;
     }
+    else if(action==='shutdown'){
+      if(demo || !capable('shutdown'))throw Error('Shutdown is available only from the Recovery SD.');
+      if(await confirm('Shut down the receiver?','ODR will power off the receiver. Wait until it has stopped, then remove the Recovery SD card.','Shut down'))
+        await startJob({action:'shutdown',target:'poweroff',confirmed:'yes'});
+    }
     else if(action==='network-test'){
       await startJob({action:'network-test',target:button.dataset.target,confirmed:'yes'});
+    }
+    else if(action==='menu-default' || action==='menu-up' || action==='menu-down' || action==='menu-rename' || action==='menu-delete'){
+      await editMenu(action.slice(5),Number(button.dataset.index));
+      return;
     }
     else if(action==='menu-reload'){
       menuDraft=null;bootMenuPage();return;
@@ -647,6 +836,24 @@ function jobPage() {
     const done=job.state==='complete';
     main.innerHTML=back()+'<div class="card panel"><h1>'+(done?'Image copy ready':'Could not prepare the slot image')+'</h1><p>'+(done?'Choose the SD card and review the installation.':'The source slot was opened read-only. No SD card was written.')+'</p><div class="actions">'+(done?'<button data-action="use-slot-copy">Continue to System SD</button>':'<a class="button" href="#system-sd">Back to System SD</a>')+'</div><details'+(done?'':' open')+'><summary>Details</summary><pre>'+escape(terminalText(job.log))+'</pre></details></div>';return;
   }
+  if(job.action==='shutdown' && ['running','complete','rebooting','disconnected'].includes(job.state)){
+    main.innerHTML='<div class="card panel"><h1>Shutting down</h1><p>Wait until the receiver has powered off, then remove the Recovery SD card. Keep the power connected until the front LED is off.</p></div>';return;
+  }
+  if(job.state==='complete' && job.action==='backup-library-delete'){
+    main.innerHTML=back()+'<div class="card panel"><h1>Saved backup deleted</h1><p>The backup library entry was removed. Installed slots were not changed.</p><div class="actions"><a class="button" href="#library">Back to library</a><button class="secondary" data-action="home">Back to overview</button></div></div>';return;
+  }
+  if(job.state==='complete' && job.action==='backup-restore'){
+    main.innerHTML=back()+'<div class="card panel"><h1>Backup restored</h1><p>The destination slot was restored and its kernel was verified. Review the installed images before restarting.</p><div class="actions"><a class="button" href="#home">Back to overview</a><button class="secondary" data-action="normal-restart">Restart receiver</button></div><details><summary>Details</summary><pre>'+escape(terminalText(job.log))+'</pre></details></div>';return;
+  }
+  if(job.state==='complete' && job.action==='library-save'){
+    main.innerHTML=back()+'<div class="card panel"><h1>Image saved to the library</h1><p>The checked image is on the data partition and can be installed later without another download.</p><div class="actions"><a class="button" href="#library">Open image library</a><button class="secondary" data-action="load-ready">Continue installation</button><button class="secondary" data-action="home">Back to overview</button></div></div>';return;
+  }
+  if(job.state==='complete' && job.action==='library-delete'){
+    main.innerHTML=back()+'<div class="card panel"><h1>Saved image deleted</h1><p>The library entry was removed. Installed slots were not changed.</p><div class="actions"><a class="button" href="#library">Back to image library</a><button class="secondary" data-action="home">Back to overview</button></div></div>';return;
+  }
+  if(job.state==='complete' && job.action==='library-use'){
+    main.innerHTML=back()+'<div class="card panel"><h1>Saved image ready</h1><p>The checked image was verified and copied into rescue RAM. Choose its destination slot next.</p><div class="actions"><button data-action="load-ready">Choose destination slot</button><a class="button secondary" href="#library">Back to image library</a></div></div>';return;
+  }
   if(job.state==='complete' && job.action==='menu-save'){
     main.innerHTML=back()+'<div class="card panel"><h1>Boot menu saved</h1><p>The new menu was validated, written and verified. The previous menu is kept on the data partition.</p><div class="actions"><a class="button" href="#bootmenu">Back to boot menu</a><button class="secondary" data-action="home">Back to overview</button></div><details><summary>Details</summary><pre>'+escape(terminalText(job.log))+'</pre></details></div>';return;
   }
@@ -700,7 +907,7 @@ function jobPage() {
   const success=installed ? `<p>${legacyTarget(device)?'Your new internal image is ready.':slot?`Your new image is ready in slot ${slot.number}.`:'Your image is ready.'} Start it now, or return to the overview to install another image.</p><div class="actions completion-actions">${slot?`<button data-action="boot" data-id="${escape(slot.id)}"${disabled(!capable('boot') || !slot.bootable)}>Start new image</button>`:''}<button class="secondary" data-action="home">Back to overview</button></div>`:'';
   const sdSuccess=sdCreated ? `<p>Your recovery SD card for ${escape(device.modelLabel)} has been written and verified.</p><p><strong>Remove the card, label it “${escape(device.modelLabel)} Recovery” and keep it for emergencies.</strong> Use it only with this model. To check it now, shut down the receiver and start it with this card inserted. ODR must show “Recovery SD” before you begin internal storage maintenance.</p><div class="actions completion-actions"><button data-action="home">Back to overview</button><button class="secondary" data-action="sd">Prepare another SD card</button></div>`:'';
   const firmwareSuccess=firmwareDownloaded?'<p>The firmware has been downloaded and checked. Review the result to see whether installation is needed.</p><div class="actions completion-actions"><button data-action="firmware">Review firmware</button><button class="secondary" data-action="home">Back to overview</button></div>':firmwareUpdated?'<p>The firmware operation completed successfully. You can return to the overview or check the installed firmware.</p><div class="actions completion-actions"><button data-action="home">Back to overview</button><button class="secondary" data-action="firmware">View firmware</button></div>':'';
-  const backupSuccess=backupCreated?`<p>Your backup is ready.</p><p><strong>Download the backup to your computer now. It will be lost when the receiver restarts.</strong></p><div class="actions completion-actions"><a class="download-button" href="./cgi-bin/api.cgi?action=backup-file&amp;id=${encodeURIComponent(job.id)}" download>Download backup</a><button class="secondary" data-action="home">Back to overview</button></div>`:'';
+  const backupSuccess=backupCreated?`<p>Your backup is ready. When the internal data partition is available, a copy is also kept in the backup library.</p><p><strong>Download the backup to your computer now as an extra copy.</strong></p><div class="actions completion-actions"><a class="download-button" href="./cgi-bin/api.cgi?action=backup-file&amp;id=${encodeURIComponent(job.id)}" download>Download backup</a><a class="button secondary" href="#library">Open library</a><button class="secondary" data-action="home">Back to overview</button></div>`:'';
   const detailsOpen=job.state==='failed' || main.querySelector('.job-details')?.open;
   const progress=progressView(job),active=['uploading','running'].includes(job.state);
   const meter=active?`<div class="job-progress"><div class="progress-heading"><strong>${escape(progress.label)}</strong><span id="progress-percent">${progress.percent===null?'':`${progress.percent.toFixed(1)}%`}</span></div><progress id="job-progress" max="100"${progress.percent===null?'':` value="${progress.percent}"`} aria-label="${escape(progress.label)}"></progress><div id="transfer-details" class="progress-heading small muted"><span>${escape(progress.amount)}</span><span>${escape(progress.speed)}</span></div></div>`:'';
@@ -736,7 +943,7 @@ async function pollJob() {
       if (job?.id !== id) return;
       if (next.id !== id) throw new Error('Operation identity changed');
       job = {...next,target:next.target || job.target};
-      if (job.state==='complete' && ['prepare','download','slot-image'].includes(job.action)) {
+      if (job.state==='complete' && ['prepare','download','slot-image','library-use'].includes(job.action)) {
         await loadPreparedImage();
         if(location.hash==='#job') {location.hash=job.action==='slot-image' || sessionStorage.getItem('odr-system-source')==='yes'?'system-sd':'install';sessionStorage.removeItem('odr-system-source');render();}
       }

@@ -154,7 +154,7 @@ make -C "$ODR_WORK/backend-arm64" CC="$cc" test-system-layout >> "$out/backend-b
 "$qemu" "$ODR_WORK/backend-arm64/test-backup-name" >> "$out/backend-arm64-tests.log"
 "$qemu" "$ODR_WORK/backend-arm64/test-firmware-boot" "$ODR_SOURCE/vendor/dreamone/u-boot.bin" "$ODR_SOURCE/vendor/dreamtwo/u-boot.bin" "$ODR_SOURCE/backend/fixtures/uboot-dreamtwo-known-old.bin" >> "$out/backend-arm64-tests.log"
 mkdir -p "$root/usr/sbin"
-for helper in odr-device-identity odr-network odr-boot-slot odr-sd-card odr-system-sd odr-api odr-image-archive odr-kernel-pack odr-image-install odr-backup odr-firmware-boot odr-nrf52 odr-gpt odr-screenshot odr-menu-edit; do
+for helper in odr-device-identity odr-network odr-boot-slot odr-sd-card odr-system-sd odr-api odr-image-archive odr-kernel-pack odr-image-install odr-backup odr-firmware-boot odr-nrf52 odr-gpt odr-screenshot odr-menu-edit odr-library odr-restore odr-history; do
   "$strip" --strip-all -o "$root/usr/sbin/$helper" "$ODR_WORK/backend-arm64/$helper"
 done
 mkdir -p "$root/etc/init.d" "$root/etc/lighttpd" "$root/dev" "$root/proc" "$root/sys" "$root/run" "$root/tmp" "$root/var/log" "$root/data" "$root/mnt" "$root/root" "$root/usr/share/odr-web/cgi-bin" "$root/usr/share/licenses"
@@ -244,7 +244,7 @@ for executable in hostapd hostapd_cli wpa_supplicant wpa_cli; do
   "$readelf" -h -l -d "$root/usr/sbin/$executable" > "$out/$executable.elf.txt"
   if grep -Eq 'INTERP|NEEDED' "$out/$executable.elf.txt"; then echo "Non-static: $executable" >&2; exit 1; fi
 done
-for executable in usr/sbin/to-the-rescue usr/sbin/odr-device-identity usr/sbin/odr-network bin/busybox usr/sbin/lighttpd usr/bin/recovery-ui-odr usr/sbin/odr-boot-slot usr/sbin/odr-sd-card usr/sbin/odr-system-sd usr/sbin/odr-api usr/sbin/odr-image-archive usr/sbin/odr-kernel-pack usr/sbin/odr-image-install usr/sbin/odr-backup usr/sbin/odr-firmware-boot usr/sbin/odr-nrf52 usr/sbin/odr-gpt usr/sbin/odr-screenshot usr/sbin/odr-menu-edit usr/bin/bsdtar usr/bin/curl usr/bin/mtools usr/sbin/mkfs.fat usr/sbin/fsck.fat usr/sbin/sfdisk usr/sbin/mkfs.ext4 usr/sbin/e2fsck usr/sbin/tune2fs; do
+for executable in usr/sbin/to-the-rescue usr/sbin/odr-device-identity usr/sbin/odr-network bin/busybox usr/sbin/lighttpd usr/bin/recovery-ui-odr usr/sbin/odr-boot-slot usr/sbin/odr-sd-card usr/sbin/odr-system-sd usr/sbin/odr-api usr/sbin/odr-image-archive usr/sbin/odr-kernel-pack usr/sbin/odr-image-install usr/sbin/odr-backup usr/sbin/odr-firmware-boot usr/sbin/odr-nrf52 usr/sbin/odr-gpt usr/sbin/odr-screenshot usr/sbin/odr-menu-edit usr/sbin/odr-library usr/sbin/odr-restore usr/sbin/odr-history usr/bin/bsdtar usr/bin/curl usr/bin/mtools usr/sbin/mkfs.fat usr/sbin/fsck.fat usr/sbin/sfdisk usr/sbin/mkfs.ext4 usr/sbin/e2fsck usr/sbin/tune2fs; do
   "$readelf" -h -l -d "$root/$executable" > "$out/$(basename "$executable").elf.txt"
   if grep -Eq 'INTERP|NEEDED' "$out/$(basename "$executable").elf.txt"; then echo "Non-static: $executable" >&2; exit 1; fi
 done

@@ -1,6 +1,11 @@
 # Open Dream Rescue changelog
 
 ## Unreleased
+- Persistent image library on `dreambox-data`: save checked images, verify components, install later, delete.
+- Backup library: completed backups are stored on `dreambox-data`, downloadable, deletable and restorable (full image or settings) into a confirmed GPT slot.
+- Boot-menu row actions: default, move up/down, rename and delete, with the raw editor kept for advanced changes.
+- Recovery-SD **Shut down** action.
+- Persistent operation history (last 100 summaries) on `dreambox-data`.
 - Keep the Wi-Fi scan on the TV wizard and keep the wizard visible if the first scan is slow or empty.
 - Give the first scan more time, retry-friendly status text and log the failure reason.
 - The hotspot web form no longer duplicates the TV scan list; it remains a manual fallback.
