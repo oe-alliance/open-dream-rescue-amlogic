@@ -18,6 +18,7 @@
 - Wi-Fi setup keeps the scan on the TV wizard and keeps that wizard visible if the first scan is slow or empty. The hotspot web form remains a manual fallback.
 
 ### Web interface
+- A **THAMER 7-inspired** graphite/orange theme across the browser console and TV UI, with rounded glass cards, orange focus/actions and Open Sans typography.
 - **PWA** manifest, icons and a service-worker shell for secure contexts (HTTPS or localhost).
 - **QR codes** for the ODR hotspot Wi-Fi details and for the rescue address on a home network.
 - **Copy buttons** for the hotspot SSID/password/address and the home-network URL.

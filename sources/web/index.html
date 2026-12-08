@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="color-scheme" content="light dark">
-  <meta name="theme-color" content="#050505">
+  <meta name="theme-color" content="#0A0C10">
   <meta name="description" content="Open Dream Rescue recovery console for Dreambox One and Two">
   <link rel="icon" href="icon.svg" type="image/svg+xml">
   <link rel="apple-touch-icon" href="icon-192.png">
@@ -20,7 +20,7 @@
       function apply() {
         document.documentElement.dataset.theme = choice === 'system' ? (system.matches ? 'dark' : 'light') : choice;
         const meta = document.querySelector('meta[name="theme-color"]');
-        if (meta) meta.content = document.documentElement.dataset.theme === 'light' ? '#efe9dc' : '#050505';
+        if (meta) meta.content = document.documentElement.dataset.theme === 'light' ? '#eee9df' : '#0a0c10';
       }
       apply();
       if (system.addEventListener) system.addEventListener('change', apply);

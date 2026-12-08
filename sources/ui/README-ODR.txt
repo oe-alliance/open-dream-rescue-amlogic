@@ -8,9 +8,9 @@ image recipe and RAM startup are documented in ../odr-rescue/README.txt.
 
 The user-selected basis is dreambox-bootmenu, commit
 e951143d33d2b7a16c2c781e77bae8186a8f34df, version 1.8 in its source.
-Ported: 4-bit Roboto glyph rendering, centered scrolling slot selection,
+Ported: 8-bit Open Sans glyph rendering, centered scrolling slot selection,
 bootconfig section/title interpretation, remote navigation/hold semantics.
-The dark/blue palette follows the requested OpenRecoveryManager direction.
+The graphite/orange palette follows the requested THAMER 7 direction.
 All early UART/MMIO code, fixed RAM addresses, boot environment writes,
 countdowns, last-boot records and automatic boot decisions are absent.
 
@@ -91,7 +91,9 @@ Licenses
 The ported bootmenu code is GPL-3.0-only, copyright2026 OE-Alliance.
 fonts/bootmenu-*.h are unmodified generated headers from that source.
 Their Roboto glyphs are Apache-2.0. Full texts in licenses/ODR-GPL-3.0.txt
-and licenses/Roboto-LICENSE.txt. Source provenance is recorded in NOTICE-ODR.
+and licenses/Roboto-LICENSE.txt. fonts/odr-fonts.h is generated from
+Open Sans (SIL OFL 1.1); see licenses/OFL-opensans.txt. Source provenance
+is recorded in NOTICE-ODR.
 
 Standalone slot-start development (2026-11-01)
 --------------------------------------------

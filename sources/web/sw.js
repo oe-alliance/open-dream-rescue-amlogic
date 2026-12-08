@@ -1,7 +1,7 @@
 /* ODR PWA shell: the rescue API is always live, assets are cached for
  * offline reading. Bump VERSION when the shipped shell changes. */
-const VERSION = 'odr-v1.2';
-const SHELL = ['./', './index.html', './styles.css', './app.mjs', './model.mjs', './progress.mjs', './demo.mjs', './qrcode.mjs', './manifest.webmanifest', './icon.svg', './icon-192.png', './icon-512.png'];
+const VERSION = 'odr-v1.2-r2';
+const SHELL = ['./', './index.html', './styles.css', './app.mjs', './model.mjs', './progress.mjs', './demo.mjs', './qrcode.mjs', './manifest.webmanifest', './icon.svg', './icon-192.png', './icon-512.png', './OpenSans-Light.ttf', './OpenSans-Regular.ttf', './OpenSans-SemiBold.ttf'];
 self.addEventListener('install', event => {
   event.waitUntil(caches.open(VERSION).then(cache => cache.addAll(SHELL)).then(() => self.skipWaiting()));
 });

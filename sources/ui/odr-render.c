@@ -1,6 +1,6 @@
 /* Linux adaptation of dreambox-bootmenu gfx.h/styles.h, OE-Alliance 2026.
  * SPDX-License-Identifier: GPL-3.0-only
- * Uses 8-bit alpha Roboto glyphs and a console layout. No logo, raw
+ * Uses 8-bit alpha Open Sans glyphs and a console layout. No logo, raw
  * hardware addresses, countdown, default boot or persistent writes. */
 #include <stdio.h>
 #include <stdlib.h>
@@ -13,18 +13,18 @@ typedef uint32_t u32;
 struct glyph { u8 w, h; s16 xoff, yoff; u8 adv; u32 off; };
 struct font { const struct glyph *g; const u8 *bits; const u16 *codes; int ascent, height, count, bpp; };
 #include "fonts/odr-fonts.h"
-#define GROUND 0x050505
-#define SURFACE 0x0b0b0a
-#define DIALOG 0x141310
-#define LINE 0x292824
-#define TEXT 0xf2ede3
-#define BODY 0xcfc7b8
-#define MUTED 0x8f8779
-#define DIM 0x5d574d
-#define FOCUS 0xffb020
-#define WARN 0xffb020
-#define GREEN 0x8be6c0
-#define LINK 0xffc861
+#define GROUND 0x0a0c10
+#define SURFACE 0x181a1e
+#define DIALOG 0x202228
+#define LINE 0x2e3036
+#define TEXT 0xececec
+#define BODY 0xd0d2d5
+#define MUTED 0xa3a6ab
+#define DIM 0x70747c
+#define FOCUS 0xff8000
+#define WARN 0xe5484d
+#define GREEN 0x28aa46
+#define LINK 0xff9a2e
 
 static void pixel(u32 *pixels, int x, int y, u32 color, unsigned int alpha)
 {
@@ -40,6 +40,42 @@ static void pixel(u32 *pixels, int x, int y, u32 color, unsigned int alpha)
 static void rect(u32 *pixels, int x, int y, int w, int h, u32 color)
 {
 	for (int row = 0; row < h; row++) for (int col = 0; col < w; col++) pixel(pixels, x + col, y + row, color, 255);
+}
+
+static u32 blend(u32 from, u32 to, unsigned int amount)
+{
+	u32 result = 0;
+	for (int shift = 0; shift <= 16; shift += 8) {
+		unsigned int a = (from >> shift) & 255, b = (to >> shift) & 255;
+		result |= ((a * (255 - amount) + b * amount + 127) / 255) << shift;
+	}
+	return result;
+}
+
+/* Rounded graphite cards, matching the THAMER 7 surfaces. */
+static void round_rect(u32 *pixels, int x, int y, int w, int h, int radius, u32 color)
+{
+	if (w <= 0 || h <= 0) return;
+	if (radius < 0) radius = 0;
+	if (radius > w / 2) radius = w / 2;
+	if (radius > h / 2) radius = h / 2;
+	rect(pixels, x + radius, y, w - radius * 2, h, color);
+	rect(pixels, x, y + radius, radius, h - radius * 2, color);
+	rect(pixels, x + w - radius, y + radius, radius, h - radius * 2, color);
+	for (int dy = 0; dy < radius; dy++) for (int dx = 0; dx < radius; dx++) {
+		int ddx = radius - dx, ddy = radius - dy;
+		if (ddx * ddx + ddy * ddy > radius * radius) continue;
+		pixel(pixels, x + dx, y + dy, color, 255);
+		pixel(pixels, x + w - 1 - dx, y + dy, color, 255);
+		pixel(pixels, x + dx, y + h - 1 - dy, color, 255);
+		pixel(pixels, x + w - 1 - dx, y + h - 1 - dy, color, 255);
+	}
+}
+
+static void round_frame(u32 *pixels, int x, int y, int w, int h, int radius, u32 border, u32 fill)
+{
+	round_rect(pixels, x, y, w, h, radius, border);
+	round_rect(pixels, x + 1, y + 1, w - 2, h - 2, radius > 1 ? radius - 1 : 0, fill);
 }
 
 /* Portable parts adapted from gfx.h; no UART/MMIO/cache operations. */
@@ -128,17 +164,19 @@ static const char *model(const struct odr_state *s)
 	return !strcmp(s->info.model, "one") ? "Dreambox One" : !strcmp(s->info.model, "two") ? "Dreambox Two" : "Unknown Dreambox";
 }
 
-/* A fixed console masthead: identity left, receiver right, one amber rule. */
+/* A fixed console masthead: identity left, receiver right, one orange rule. */
 static void header(u32 *pixels, const struct odr_state *s)
 {
 	char value[160];
-	text(pixels, &font_sel, 70, 34, "ODR", TEXT, 400);
-	tracked(pixels, &font_tiny, 180, 52, "OPEN DREAM RESCUE", MUTED, 2);
+	round_rect(pixels, 70, 26, 38, 38, 10, FOCUS);
+	text(pixels, &font_far, 79, 31, "o.", GROUND, 108);
+	text(pixels, &font_sel, 118, 34, "ODR", TEXT, 300);
+	tracked(pixels, &font_tiny, 214, 52, "OPEN DREAM RESCUE", MUTED, 2);
 	snprintf(value, sizeof(value), "%s   |   ODR %s", model(s), ODR_VERSION);
 	int width = text_width(&font_tiny, value);
 	text(pixels, &font_tiny, 1210 - width, 52, value, MUTED, 1210);
 	rect(pixels, 70, 88, 1140, 1, LINE);
-	rect(pixels, 70, 88, 88, 2, FOCUS);
+	round_rect(pixels, 70, 86, 92, 3, 1, FOCUS);
 }
 
 static void slot_menu(u32 *pixels, const struct odr_state *s)
@@ -162,24 +200,21 @@ static void slot_menu(u32 *pixels, const struct odr_state *s)
 		const struct odr_slot *slot = &s->slots[index];
 		int y = row_y + (int)row * row_h;
 		bool focused = index == s->selected;
-		if (focused) {
-			rect(pixels, 70, y - 10, 1140, 44, SURFACE);
-			rect(pixels, 70, y - 10, 3, 44, FOCUS);
-		}
+		round_frame(pixels, 70, y - 12, 1140, 46, 10, focused ? 0x5a3a12 : LINE, focused ? 0x24180a : 0x15171b);
+		if (focused) round_rect(pixels, 70, y - 12, 3, 46, 1, FOCUS);
 		snprintf(value, sizeof(value), "%02u", slot->number);
 		text(pixels, &font_head, 84, y - 7, value, focused ? FOCUS : DIM, 160);
 		text(pixels, &font_list, 186, y - 4, slot->label, focused ? TEXT : BODY, 850);
 		snprintf(value, sizeof(value), "%s%.1f GiB   /dev/%s", slot->active ? "RUNNING   " : "", (double)slot->sectors / 2097152.0, slot->device);
 		text(pixels, &font_tiny, 1210 - text_width(&font_tiny, value), y - 2, value, slot->active ? GREEN : focused ? MUTED : DIM, 1210);
 	}
-	const struct odr_slot *chosen = &s->slots[s->selected];
-	snprintf(value, sizeof(value), "SLOT %u   |   %s   |   %s", chosen->number, chosen->device, chosen->active ? "currently running" : "ready to start");
-	text(pixels, &font_tiny, 70, 530, value, MUTED, 1210);
 }
 
 static void diagnostics(u32 *pixels, const struct odr_state *s)
 {
 	char value[192];
+	round_frame(pixels, 140, 160, 1000, 352, 14, LINE, SURFACE);
+	round_rect(pixels, 180, 160, 140, 2, 1, FOCUS);
 	center(pixels, &font_list, 187, "Device & diagnostics", TEXT);
 	snprintf(value, sizeof(value), "%s  |  %s  |  %zu Slots", model(s), rescue_layout_name(s->info.layout), s->count);
 	center(pixels, &font_far, 247, value, BODY);
@@ -193,6 +228,8 @@ static void diagnostics(u32 *pixels, const struct odr_state *s)
 static void ethernet(u32 *pixels, const struct odr_state *s)
 {
 	char value[192];
+	round_frame(pixels, 250, 150, 780, 360, 14, LINE, SURFACE);
+	round_rect(pixels, 290, 150, 140, 2, 1, FOCUS);
 	center(pixels, &font_list, 183, "Ethernet settings", TEXT);
 	if (s->link_speed) snprintf(value, sizeof(value), "Current link: %u Mbit/s  |  %s duplex", s->link_speed, s->link_duplex);
 	else snprintf(value, sizeof(value), "No Ethernet link detected");
@@ -200,7 +237,10 @@ static void ethernet(u32 *pixels, const struct odr_state *s)
 	const char *names[] = {"Automatic", "100 Mbit/s", "1000 Mbit/s"};
 	for (unsigned int i = 0; i < 3; i++) {
 		int y = 284 + (int)i * 51;
-		if (i == s->network_selected) rect(pixels, 300, y - 8, 680, 46, DIALOG);
+		if (i == s->network_selected) {
+			round_frame(pixels, 300, y - 8, 680, 46, 10, 0x5a3a12, 0x24180a);
+			round_rect(pixels, 300, y - 8, 3, 46, 1, FOCUS);
+		}
 		center(pixels, &font_far, y, names[i], i == s->network_selected ? LINK : MUTED);
 	}
 	center(pixels, &font_tiny, 445, !strcmp(s->link_fallback, "100") ? "Automatic fallback to 100 Mbit/s is active." : "Automatic: try 100 Mbit/s after 60 seconds without DHCP.", BODY);
@@ -233,10 +273,8 @@ static void wifi_setup_list(u32 *pixels, const struct odr_state *s)
 		size_t index = top + row;
 		int y = row_start + (int)row * 44;
 		bool focused = index == s->wifi_scan_selected;
-		if (focused) {
-			rect(pixels, 70, y - 6, 1140, 38, SURFACE);
-			rect(pixels, 70, y - 6, 3, 38, FOCUS);
-		}
+		round_frame(pixels, 70, y - 8, 1140, 38, 9, focused ? 0x5a3a12 : LINE, focused ? 0x24180a : 0x15171b);
+		if (focused) round_rect(pixels, 70, y - 8, 3, 38, 1, FOCUS);
 		if (index < s->wifi_scan_count) {
 			const struct odr_wifi_network *network = &s->wifi_scan[index];
 			text(pixels, &font_far, 100, y, network->ssid, !network->supported ? DIM : focused ? TEXT : BODY, 830);
@@ -261,7 +299,7 @@ static void wifi_setup_password(u32 *pixels, const struct odr_state *s)
 	tracked(pixels, &font_far, 70, 120, "PASSWORD", TEXT, 2);
 	text(pixels, &font_far, 70, 158, s->wifi_selected_ssid, BODY, 1210);
 	text(pixels, &font_tiny, 70, 192, "Arrows move, OK types, digits on the remote type directly.", MUTED, 1210);
-	rect(pixels, 70, 212, 1140, 46, DIALOG);
+	round_frame(pixels, 70, 212, 1140, 46, 10, LINE, 0x15171b);
 	if (s->wifi_password_length) {
 		const char *shown = s->wifi_password;
 		if (strlen(shown) > 52) shown += strlen(shown) - 52;
@@ -274,7 +312,7 @@ static void wifi_setup_password(u32 *pixels, const struct odr_state *s)
 			for (unsigned int col = 0; col < ODR_OSK_COLS; col++) {
 				int x = x0 + (int)col * (cw + gap), y = y0 + (int)row * (ch + gap);
 				bool focused = row == s->wifi_osk_row && col == s->wifi_osk_col;
-				rect(pixels, x, y, cw, ch, focused ? FOCUS : DIALOG);
+				round_frame(pixels, x, y, cw, ch, 8, focused ? FOCUS : LINE, focused ? FOCUS : DIALOG);
 				char cell = odr_osk_char(s->wifi_osk_page, row, col);
 				if (cell) {
 					char label[2] = {cell, 0};
@@ -286,7 +324,7 @@ static void wifi_setup_password(u32 *pixels, const struct odr_state *s)
 				unsigned int col = action * 2;
 				int x = x0 + (int)col * (cw + gap), y = y0 + (int)row * (ch + gap), width = 2 * cw + gap;
 				bool focused = row == s->wifi_osk_row && col == s->wifi_osk_col;
-				rect(pixels, x, y, width, ch, focused ? FOCUS : DIALOG);
+				round_frame(pixels, x, y, width, ch, 8, focused ? FOCUS : LINE, focused ? FOCUS : DIALOG);
 				const char *label = odr_osk_action(s->wifi_osk_page, col);
 				text(pixels, &font_tiny, x + (width - text_width(&font_tiny, label)) / 2, y + 19, label, focused ? GROUND : TEXT, x + width);
 			}
@@ -300,10 +338,12 @@ static void wifi_setup_password(u32 *pixels, const struct odr_state *s)
 
 static void wifi_setup_connecting(u32 *pixels, const struct odr_state *s)
 {
-	tracked(pixels, &font_far, 70, 230, "CONNECTING", TEXT, 2);
-	text(pixels, &font_far, 70, 270, s->wifi_selected_ssid, BODY, 1210);
-	if (s->wifi.message[0]) text(pixels, &font_tiny, 70, 320, s->wifi.message, MUTED, 1210);
-	text(pixels, &font_tiny, 70, 370, "The recovery page appears when the connection is ready.", MUTED, 1210);
+	round_frame(pixels, 200, 210, 880, 210, 14, LINE, SURFACE);
+	round_rect(pixels, 240, 210, 140, 2, 1, FOCUS);
+	tracked(pixels, &font_far, 240, 250, "CONNECTING", TEXT, 2);
+	text(pixels, &font_far, 240, 290, s->wifi_selected_ssid, BODY, 1040);
+	if (s->wifi.message[0]) text(pixels, &font_tiny, 240, 340, s->wifi.message, MUTED, 1040);
+	text(pixels, &font_tiny, 240, 380, "The recovery page appears when the connection is ready.", MUTED, 1040);
 }
 
 static void wifi_setup(u32 *pixels, const struct odr_state *s)
@@ -322,52 +362,59 @@ static void wifi_setup(u32 *pixels, const struct odr_state *s)
 int odr_render(const struct odr_state *s, u32 *pixels)
 {
 	if (!pixels || s->count > ODR_MAX_SLOTS || (s->count && s->selected >= s->count)) return -1;
-	for (int i = 0; i < ODR_WIDTH * ODR_HEIGHT; i++) pixels[i] = GROUND;
+	for (int y = 0; y < ODR_HEIGHT; y++) {
+		u32 color = blend(0x14161b, GROUND, (unsigned int)(y * 255 / (ODR_HEIGHT - 1)));
+		for (int x = 0; x < ODR_WIDTH; x++) pixels[y * ODR_WIDTH + x] = color;
+	}
 	header(pixels, s);
 	if (!strcmp(s->wifi.mode, "setup")) { wifi_setup(pixels, s); return 0; }
 	if (s->page == ODR_DIAGNOSTICS) diagnostics(pixels, s);
 	else if (s->page == ODR_NETWORK) ethernet(pixels, s);
 	else if (s->page == ODR_INSTALL || s->page == ODR_MAINTENANCE) {
+		round_frame(pixels, 180, 200, 920, 160, 14, LINE, SURFACE);
+		round_rect(pixels, 220, 200, 140, 2, 1, FOCUS);
 		center(pixels, &font_list, 242, odr_page_name(s->page), TEXT);
 		center(pixels, &font_far, 308, "Use the web interface for these tasks.", BODY);
 	} else slot_menu(pixels, s);
 	/* No countdown or automatic choice: a safe-area status rail. */
-	rect(pixels, 70, 560, 1140, 1, LINE);
+	round_frame(pixels, 70, 544, 1140, 88, 12, LINE, SURFACE);
+	round_rect(pixels, 70, 544, 3, 88, 1, FOCUS);
 	char web_url[160], wifi_url[64];
 	if (s->url[0] && s->web_port && s->web_port != 80)
 		snprintf(web_url, sizeof(web_url), "%.*s:%u/", (int)strlen(s->url) - 1, s->url, s->web_port);
 	else snprintf(web_url, sizeof(web_url), "%s", s->url);
 	if (!strcmp(s->wifi.state, "ready") && !strcmp(s->wifi.mode, "sta")) {
 		char value[192];
-		rect(pixels, 70, 580, 8, 8, GREEN);
-		tracked(pixels, &font_tiny, 92, 576, "HOME WI-FI", GREEN, 2);
+		rect(pixels, 88, 580, 8, 8, GREEN);
+		tracked(pixels, &font_tiny, 106, 570, "HOME WI-FI", GREEN, 2);
 		text(pixels, &font_far, 270, 566, s->wifi.ssid, TEXT, 800);
 		if (s->web_port && s->web_port != 80) snprintf(wifi_url, sizeof(wifi_url), "http://%s:%u/", s->wifi.address, s->web_port);
 		else snprintf(wifi_url, sizeof(wifi_url), "http://%s/", s->wifi.address);
-		text(pixels, &font_list, 1210 - text_width(&font_list, wifi_url), 570, wifi_url, LINK, 1210);
-		text(pixels, &font_tiny, 70, 600, "Connected. Telnet and FTP are off on this network.", MUTED, 800);
+		text(pixels, &font_list, 1210 - text_width(&font_list, wifi_url), 562, wifi_url, LINK, 1210);
+		text(pixels, &font_tiny, 70, 598, "Connected. Telnet and FTP are off on this network.", MUTED, 800);
 		if (web_url[0] && strcmp(web_url, wifi_url)) {
 			snprintf(value, sizeof(value), "LAN  %s", web_url);
-			text(pixels, &font_tiny, 1210 - text_width(&font_tiny, value), 600, value, MUTED, 1210);
+			text(pixels, &font_tiny, 1210 - text_width(&font_tiny, value), 598, value, MUTED, 1210);
 		}
 	} else if (!strcmp(s->wifi.state, "ready")) {
 		char value[192];
-		rect(pixels, 70, 580, 8, 8, FOCUS);
-		tracked(pixels, &font_tiny, 92, 576, "HOTSPOT", FOCUS, 2);
+		rect(pixels, 88, 580, 8, 8, FOCUS);
+		tracked(pixels, &font_tiny, 106, 570, "HOTSPOT", FOCUS, 2);
 		text(pixels, &font_far, 270, 566, s->wifi.ssid, TEXT, 800);
 		if (s->web_port && s->web_port != 80) snprintf(wifi_url, sizeof(wifi_url), "http://%s:%u/", s->wifi.address, s->web_port);
 		else snprintf(wifi_url, sizeof(wifi_url), "http://%s/", s->wifi.address);
-		text(pixels, &font_list, 1210 - text_width(&font_list, wifi_url), 570, wifi_url, LINK, 1210);
+		text(pixels, &font_list, 1210 - text_width(&font_list, wifi_url), 562, wifi_url, LINK, 1210);
 		snprintf(value, sizeof(value), "PASSWORD   %s", s->wifi.password);
-		text(pixels, &font_list, 70, 600, value, TEXT, 800);
-		text(pixels, &font_tiny, 1210 - text_width(&font_tiny, "Local access only. No Internet."), 600, "Local access only. No Internet.", MUTED, 1210);
+		text(pixels, &font_tiny, 70, 598, value, TEXT, 800);
+		text(pixels, &font_tiny, 1210 - text_width(&font_tiny, "Local access only. No Internet."), 598, "Local access only. No Internet.", MUTED, 1210);
 	} else {
-		tracked(pixels, &font_tiny, 70, 576, "WEB INTERFACE", MUTED, 2);
-		if (web_url[0]) text(pixels, &font_far, 70, 600, web_url, LINK, 1210);
-		else text(pixels, &font_far, 70, 600, s->wifi.message[0] ? s->wifi.message : "Waiting for a network address ...", MUTED, 1210);
+		tracked(pixels, &font_tiny, 70, 570, "WEB INTERFACE", MUTED, 2);
+		if (web_url[0]) text(pixels, &font_far, 70, 596, web_url, LINK, 1210);
+		else text(pixels, &font_far, 70, 596, s->wifi.message[0] ? s->wifi.message : "Waiting for a network address ...", MUTED, 1210);
 	}
-	rect(pixels, 0, 640, ODR_WIDTH, 43, SURFACE);
+	rect(pixels, 0, 640, ODR_WIDTH, 43, 0x101216);
 	rect(pixels, 0, 640, ODR_WIDTH, 1, LINE);
+	rect(pixels, 0, 641, ODR_WIDTH, 1, 0x1a1c21);
 	const char *controls = "INFO   diagnostics      UP / DOWN   select      OK   start      DIGITS   jump";
 	if (s->page == ODR_NETWORK) controls = "UP / DOWN   link speed      OK   apply      BACK   diagnostics";
 	else if (s->page == ODR_DIAGNOSTICS) controls = "OK   Ethernet settings      INFO / BACK   return";
@@ -376,7 +423,8 @@ int odr_render(const struct odr_state *s, u32 *pixels)
 	center(pixels, &font_tiny, 654, controls, BODY);
 	if (s->modal) {
 		for (int i = 0; i < ODR_WIDTH * ODR_HEIGHT; i++) pixels[i] = (pixels[i] & 0xfefefe) >> 1;
-		rect(pixels, 180, 250, 920, 220, LINE); rect(pixels, 182, 252, 916, 216, DIALOG); rect(pixels, 182, 252, 916, 3, FOCUS);
+		round_frame(pixels, 180, 250, 920, 220, 14, LINE, DIALOG);
+		round_rect(pixels, 220, 250, 140, 2, 1, FOCUS);
 		center(pixels, &font_list, 277, s->page == ODR_NETWORK ? "Ethernet settings" : s->page == ODR_DIAGNOSTICS ? "Diagnostics" : s->rescue ? "Start image" : "Image slot", TEXT);
 		center(pixels, &font_tiny, 339, s->message, BODY);
 		center(pixels, &font_far, 413, s->busy || s->boot_requested || s->network_requested ? "Please wait ..." : s->confirm_network ? "OK: apply  |  BACK: cancel" : s->confirm_boot ? "OK: start now  |  BACK: cancel" : "OK / BACK: return", LINK);
