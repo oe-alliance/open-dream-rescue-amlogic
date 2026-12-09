@@ -55,3 +55,185 @@ opt subnet 255.255.255.0
 opt lease 3600
 EOF
 }
+
+# Home-network client setting. Only printable ASCII is accepted so that the
+# value survives the line-based request files and the shell unchanged.
+# wc counts bytes; a plain string test would silently drop a trailing newline.
+wifi_valid_ssid() {
+  [ "${#1}" -ge 1 ] && [ "${#1}" -le 32 ] || return 1
+  [ "$(printf '%s' "$1" | LC_ALL=C tr -d '\040-\176' | wc -c)" -eq 0 ]
+}
+
+wifi_valid_psk() {
+  [ "${#1}" -ge 8 ] && [ "${#1}" -le 63 ] || return 1
+  [ "$(printf '%s' "$1" | LC_ALL=C tr -d '\040-\176' | wc -c)" -eq 0 ]
+}
+
+wifi_config_sta() {
+  # Quoted PSK: escape backslash and double quote for wpa_supplicant.
+  directory=$1 ssid=$2 password=$3
+  ssid_q=$(printf '%s' "$ssid" | sed 's/[\\"]/\\&/g')
+  psk_q=$(printf '%s' "$password" | sed 's/[\\"]/\\&/g')
+  cat > "$directory/wpa_supplicant.conf" <<EOF
+ctrl_interface=$directory/ctrl
+update_config=0
+ap_scan=1
+network={
+  ssid="$ssid_q"
+  psk="$psk_q"
+  key_mgmt=WPA-PSK
+  scan_ssid=1
+}
+EOF
+  chmod 600 "$directory/wpa_supplicant.conf"
+}
+
+# Scanning supplicant for the TV setup: no network, no association.
+wifi_config_scan() {
+  cat > "$1/wpa_supplicant.conf" <<EOF
+ctrl_interface=$1/ctrl
+update_config=0
+ap_scan=1
+EOF
+  chmod 600 "$1/wpa_supplicant.conf"
+}
+
+# Turn wpa_cli scan_results into the fixed four-field TV list:
+# signal <TAB> security <TAB> supported <TAB> ssid. Hidden and unprintable
+# names are dropped; one row per SSID with the strongest signal.
+wifi_scan_filter() {
+  awk -F '\t' '
+    NR > 1 && NF >= 5 && $1 ~ /^[0-9a-fA-F:]+$/ {
+      ssid = $5
+      gsub(/[^\040-\176]/, "", ssid)
+      if (ssid == "" || length(ssid) > 32) next
+      signal = $3 + 0
+      flags = $4
+      security = "Open"; supported = 0
+      if (flags ~ /WPA2-PSK|WPA-PSK/) { security = "WPA2"; supported = 1 }
+      else if (flags ~ /WPA3|SAE/) security = "WPA3"
+      else if (flags ~ /WEP/) security = "WEP"
+      if (!(ssid in best) || signal > best[ssid]) {
+        best[ssid] = signal; kind[ssid] = security; ok[ssid] = supported
+      }
+    }
+    END { for (ssid in best) printf "%d\t%s\t%d\t%s\n", best[ssid], kind[ssid], ok[ssid], ssid }
+  '
+}
+
+# --- Persistent settings on the shared data partition ----------------------
+# The rescue root filesystem is RAM only. The installed images keep /data on
+# the "dreambox-data" partition, which is the only writable store that
+# survives a rescue restart. It is mounted read-only while booting, so the
+# remaining functions open a short read-write window for one small file.
+# A filesystem whose journal was not cleanly closed is never written to.
+wifi_data_device() {
+  odr_emmc= odr_count=0 odr_data=
+  for odr_node in /sys/class/block/mmcblk*; do
+    [ -r "$odr_node/device/type" ] || continue
+    [ "$(cat "$odr_node/device/type")" = MMC ] || continue
+    odr_count=$((odr_count + 1))
+    odr_emmc=${odr_node##*/}
+  done
+  [ "$odr_count" -eq 1 ] || return 1
+  for odr_node in /sys/class/block/"$odr_emmc"p*; do
+    [ -r "$odr_node/uevent" ] || continue
+    grep -qx 'PARTNAME=dreambox-data' "$odr_node/uevent" || continue
+    [ -z "$odr_data" ] || return 1
+    odr_data=/dev/${odr_node##*/}
+  done
+  [ -n "$odr_data" ] || return 1
+  printf '%s\n' "$odr_data"
+}
+
+wifi_mount_data() {
+  odr_device=$(wifi_data_device) || return 1
+  odr_mount=/mnt/odr-data
+  odr_mounted=0
+  mkdir -p "$odr_mount" || return 1
+  # Already mounted: the caller works with the existing mount and must not
+  # unmount it. An earlier failed unmount would otherwise block every retry.
+  grep -q " $odr_mount " /proc/mounts && return 2
+  if [ "$1" = rw ]; then
+    # A rescue started from an SD card may belong to another receiver, so its
+    # eMMC is only read. The internal boot path owns the partition.
+    [ "$(cat /run/odr/boot-profile 2>/dev/null)" = internal ] || return 5
+    # ext4 s_state lives at byte 1024+58. Only mount writable when the
+    # filesystem was cleanly unmounted; otherwise journal replay is skipped
+    # by the read-only boot path and a write could corrupt the data.
+    odr_state=$(dd if="$odr_device" bs=2 skip=541 count=1 2>/dev/null | od -An -tx2 | tr -d ' \n')
+    [ "$odr_state" = 0001 ] || return 3
+    mount -t ext4 -o rw,noload "$odr_device" "$odr_mount" || return 4
+  else
+    mount -t ext4 -o ro,noload "$odr_device" "$odr_mount" || return 4
+  fi
+  # BusyBox mount can report "already mounted ... busy" without a mount; never
+  # write into the bare mount point on the RAM filesystem.
+  grep -q " $odr_mount " /proc/mounts || { umount "$odr_mount" 2>/dev/null; return 4; }
+  odr_mounted=1
+}
+
+wifi_read_conf() {
+  saved_ssid= saved_psk=
+  [ -f "$1" ] || return 1
+  odr_s= odr_p= odr_extra=x
+  { IFS= read -r odr_s; IFS= read -r odr_p; IFS= read -r odr_extra; } < "$1"
+  [ -z "$odr_extra" ] || return 1
+  case "$odr_s" in ssid=*) odr_s=${odr_s#ssid=} ;; *) odr_s= ;; esac
+  case "$odr_p" in psk=*) odr_p=${odr_p#psk=} ;; *) odr_p= ;; esac
+  if wifi_valid_ssid "$odr_s" && wifi_valid_psk "$odr_p"; then
+    saved_ssid=$odr_s saved_psk=$odr_p
+  fi
+  [ -n "$saved_ssid" ]
+}
+
+wifi_load_saved() {
+  # odr-boot copies the file into RAM while it already has the partition
+  # open read-only, so the radio service usually does not mount it again.
+  if [ -f /run/odr/wifi-saved ]; then
+    wifi_read_conf /run/odr/wifi-saved
+    return $?
+  fi
+  wifi_mount_data ro
+  odr_result=$?
+  [ "$odr_result" -eq 0 ] || [ "$odr_result" -eq 2 ] || return 1
+  wifi_read_conf /mnt/odr-data/odr-wifi.conf
+  odr_found=$?
+  [ "$odr_found" -ne 0 ] || cp /mnt/odr-data/odr-wifi.conf /run/odr/wifi-saved 2>/dev/null
+  if [ "$odr_mounted" = 1 ]; then umount /mnt/odr-data || return 1; fi
+  return "$odr_found"
+}
+
+wifi_save() {
+  wifi_valid_ssid "$1" && wifi_valid_psk "$2" || return 1
+  wifi_mount_data rw
+  odr_result=$?
+  [ "$odr_result" -eq 0 ] || [ "$odr_result" -eq 2 ] || return "$odr_result"
+  umask 077
+  if printf 'ssid=%s\npsk=%s\n' "$1" "$2" > /mnt/odr-data/.odr-wifi.conf; then
+    sync
+    if ! mv /mnt/odr-data/.odr-wifi.conf /mnt/odr-data/odr-wifi.conf; then
+      rm -f /mnt/odr-data/.odr-wifi.conf
+      if [ "$odr_mounted" = 1 ]; then umount /mnt/odr-data; fi
+      return 1
+    fi
+    sync
+  else
+    rm -f /mnt/odr-data/.odr-wifi.conf
+    if [ "$odr_mounted" = 1 ]; then umount /mnt/odr-data; fi
+    return 1
+  fi
+  if [ "$odr_mounted" = 1 ]; then umount /mnt/odr-data || return 1; fi
+  printf 'ssid=%s\npsk=%s\n' "$1" "$2" > /run/odr/wifi-saved
+}
+
+wifi_forget() {
+  rm -f /run/odr/wifi-saved
+  wifi_mount_data rw
+  odr_result=$?
+  [ "$odr_result" -eq 0 ] || [ "$odr_result" -eq 2 ] || return "$odr_result"
+  rm -f /mnt/odr-data/odr-wifi.conf
+  sync
+  if [ "$odr_mounted" = 1 ]; then umount /mnt/odr-data || return 1; fi
+  return 0
+}

@@ -1,0 +1,50 @@
+#!/bin/sh
+# DHCP client script for the home-network client mode. Ethernet keeps its own
+# script; this one only manages the wlan0 address, fallback and DNS entries.
+[ "$interface" = wlan0 ] || exit 1
+case "$1" in
+  deconfig)
+    if [ -r /run/odr-wlan-address ]; then
+      read -r previous </run/odr-wlan-address
+      ip address del "$previous" dev wlan0 2>/dev/null || :
+      rm -f /run/odr-wlan-address
+    fi
+    while ip route del default dev wlan0 2>/dev/null; do :; done
+    if [ -r /run/odr-wlan-dns ]; then
+      while IFS= read -r server; do
+        grep -vxF "nameserver $server" /etc/resolv.conf >/run/odr-resolv.next
+        mv /run/odr-resolv.next /etc/resolv.conf
+      done < /run/odr-wlan-dns
+      rm -f /run/odr-wlan-dns
+    fi
+    ;;
+  bound|renew)
+    # Accept only contiguous IPv4 netmasks.
+    prefix=$(printf '%s\n' "${subnet:-255.255.255.0}" | awk -F. '
+      NF!=4 {exit 1}
+      {n=0; ended=0; for(i=1;i<=4;i++) {
+        if($i !~ /^[0-9]+$/) exit 1;
+        v=$i+0; b=-1;
+        if(v==255)b=8; else if(v==254)b=7; else if(v==252)b=6;
+        else if(v==248)b=5; else if(v==240)b=4; else if(v==224)b=3;
+        else if(v==192)b=2; else if(v==128)b=1; else if(v==0)b=0;
+        if(b<0 || (ended && b)) exit 1;
+        n+=b; if(b<8)ended=1;
+      } print n}') || exit 1
+    [ -n "$prefix" ] || exit 1
+    ip address replace "$ip/$prefix" broadcast + dev wlan0 || exit 1
+    printf '%s/%s\n' "$ip" "$prefix" >/run/odr-wlan-address
+    # Ethernet remains the preferred route when it already has a gateway.
+    if ! ip route | grep -q '^default '; then
+      for gateway in $router; do ip route add default via "$gateway" dev wlan0 metric 10; done
+      # Only a Wi-Fi-only session needs the router's DNS servers.
+      : > /etc/resolv.conf
+      : > /run/odr-wlan-dns
+      for server in $dns; do
+        grep -qx "nameserver $server" /etc/resolv.conf || printf 'nameserver %s\n' "$server" >> /etc/resolv.conf
+        printf '%s\n' "$server" >> /run/odr-wlan-dns
+      done
+    fi
+    ;;
+esac
+exit 0

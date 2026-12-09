@@ -11,17 +11,27 @@ export function recoveryWifi(wifi) {
   if (!wifi) return null;
   const states = ['starting', 'ready', 'unavailable', 'failed'];
   const state = states.includes(wifi.state) ? wifi.state : 'failed';
-  const result = {state, ready:false, ssid:'', password:'', address:'', message:typeof wifi.message === 'string' ? wifi.message : ''};
+  const mode = ['ap', 'sta', 'setup', 'off'].includes(wifi.mode) ? wifi.mode : 'off';
+  const result = {state, mode, ready:false, ssid:'', password:'', address:'', message:typeof wifi.message === 'string' ? wifi.message : ''};
   if (state !== 'ready') return result;
   const octets = typeof wifi.address === 'string' && /^\d{1,3}(?:\.\d{1,3}){3}$/.test(wifi.address) ? wifi.address.split('.').map(Number) : [];
+  const password = typeof wifi.password === 'string' ? wifi.password : '';
   if (typeof wifi.ssid !== 'string' || !/^[\x20-\x7e]{1,32}$/.test(wifi.ssid) ||
-      typeof wifi.password !== 'string' || !/^[\x20-\x7e]{8,63}$/.test(wifi.password) ||
+      (mode === 'ap' && !/^[\x20-\x7e]{8,63}$/.test(password)) ||
+      (mode === 'sta' && password !== '') ||
+      mode === 'setup' ||
       octets.length !== 4 || octets.some(value => value > 255) || octets[0] === 0 || octets[0] === 127 || octets[0] >= 224) {
     result.state = 'failed';
     result.message = 'Recovery Wi-Fi status could not be read.';
     return result;
   }
-  return {...result, ready:true, ssid:wifi.ssid, password:wifi.password, address:wifi.address};
+  return {...result, ready:true, ssid:wifi.ssid, password:mode === 'ap' ? password : '', address:wifi.address};
+}
+
+export function wifiCredentials(ssid, password) {
+  if (typeof ssid !== 'string' || !/^[\x20-\x7e]{1,32}$/.test(ssid)) throw new Error('Enter the Wi-Fi network name (1-32 characters).');
+  if (typeof password !== 'string' || !/^[\x20-\x7e]{8,63}$/.test(password)) throw new Error('Enter the Wi-Fi password (8-63 characters).');
+  return {ssid, password};
 }
 
 export function requireSlot(device, id, operation) {

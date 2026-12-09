@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" role="img" aria-label="Open Dream Rescue">
+  <rect width="512" height="512" rx="96" fill="#050505"/>
+  <circle cx="256" cy="256" r="164" fill="none" stroke="#ffb020" stroke-width="12" opacity=".35"/>
+  <text x="256" y="332" text-anchor="middle" font-family="system-ui,Segoe UI,Roboto,sans-serif" font-size="238" font-weight="700" fill="#ffb020">o.</text>
+  <text x="256" y="436" text-anchor="middle" font-family="ui-monospace,Consolas,monospace" font-size="34" letter-spacing="12" fill="#f2ede3">ODR</text>
+</svg>

@@ -25,6 +25,9 @@ To enter internal rescue, remove any bootable SD card while the receiver is off.
 
 [i]Insert image 01 here – overview with Start, Upload and Download (01-overview.png).[/i]
 
+[b]Alternative without cable: home Wi-Fi[/b]
+On the first start without a saved network, ODR shows a Wi-Fi setup on the TV. Choose your network with the remote and enter the password on the on-screen keyboard; ODR joins your router and the recovery page with the web address appears on the TV. If a network is already saved, ODR reconnects automatically and skips the setup; if that fails, the hotspot starts. [b]Use ODR hotspot (no Wi-Fi)[/b] in the setup starts the hotspot for phone access instead; while the hotspot runs you can also enter a home network manually in the web interface. The hotspot network name, password and address appear on the TV. The credentials are stored on the receiver's data partition and reused at the next start; [b]Forget network[/b] deletes them. The web interface has no login, so in home Wi-Fi mode every device on your network can open it. Telnet and FTP are available only in hotspot mode.
+
 [list]
 [*][b]Start an installed image[/b] – Open [b]Start a slot → Choose image[/b], select the slot and confirm the start. You can also select it on the TV with the remote.
 [*][b]Upload from a computer or phone[/b] – Open [b]Upload an image → Choose file[/b] and select the image archive for your model. A team ZIP with a subfolder and compressed root filesystem can be uploaded as supplied. Compatible older DreamOS archives such as .tar.xz and .tar.bz2 are also supported. Keep the browser tab open during upload.

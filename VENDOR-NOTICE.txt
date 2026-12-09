@@ -1,4 +1,4 @@
-ODR 1.1: preserved vendor components
+ODR 1.2: preserved vendor components
 
 Kernel, model-specific DTBs and Dream modules are taken byte-for-byte from
 the user's supplied Loader124 image, SHA256:

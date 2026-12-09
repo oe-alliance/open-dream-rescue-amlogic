@@ -76,15 +76,20 @@ int main(void)
 	char root[] = "/tmp/odr-fixture-XXXXXX";
 	CHECK(mkdtemp(root));
 	odr_inventory(&s, root);
-	CHECK(!strcmp(s.wifi.state, "unavailable") && !s.wifi.ssid[0] && !s.wifi.password[0] && !s.wifi.address[0]);
-	put(root, "/run/odr/wifi-status", "ready\nODR-Two-123ABC\nrescue-test-1234\n192.168.4.1\nRecovery Wi-Fi is ready.\n");
+	CHECK(!strcmp(s.wifi.state, "unavailable") && !strcmp(s.wifi.mode, "off") &&
+		!s.wifi.ssid[0] && !s.wifi.password[0] && !s.wifi.address[0]);
+	put(root, "/run/odr/wifi-status", "ready\nODR-Two-123ABC\nrescue-test-1234\n192.168.4.1\nRecovery Wi-Fi is ready.\nap\n");
 	odr_inventory(&s, root);
-	CHECK(!strcmp(s.wifi.state, "ready") && !strcmp(s.wifi.ssid, "ODR-Two-123ABC") &&
+	CHECK(!strcmp(s.wifi.state, "ready") && !strcmp(s.wifi.mode, "ap") && !strcmp(s.wifi.ssid, "ODR-Two-123ABC") &&
 		!strcmp(s.wifi.password, "rescue-test-1234") && !strcmp(s.wifi.address, "192.168.4.1"));
+	put(root, "/run/odr/wifi-status", "ready\nHomeNet\n\n192.168.1.42\nConnected to HomeNet.\nsta\n");
+	odr_inventory(&s, root);
+	CHECK(!strcmp(s.wifi.state, "ready") && !strcmp(s.wifi.mode, "sta") && !strcmp(s.wifi.ssid, "HomeNet") &&
+		!s.wifi.password[0] && !strcmp(s.wifi.address, "192.168.1.42"));
 	const char *wifi_states[] = {"starting", "failed", "unavailable"};
 	for (size_t i = 0; i < sizeof(wifi_states) / sizeof(wifi_states[0]); i++) {
 		char status[256];
-		snprintf(status, sizeof(status), "%s\nStale-SSID\nstale-password\n192.168.4.1\nState has changed.\n", wifi_states[i]);
+		snprintf(status, sizeof(status), "%s\nStale-SSID\nstale-password\n192.168.4.1\nState has changed.\nap\n", wifi_states[i]);
 		put(root, "/run/odr/wifi-status", status);
 		odr_inventory(&s, root);
 		CHECK(!strcmp(s.wifi.state, wifi_states[i]) && !s.wifi.ssid[0] && !s.wifi.password[0] && !s.wifi.address[0]);
@@ -92,22 +97,87 @@ int main(void)
 	const char *wifi_bad[] = {
 		"ready\nODR-Two\npassword123\n192.168.4.1\n",
 		"ready\nODR-Two\npassword123\n192.168.4.1\nReady.\nextra\n",
-		"ready\nODR-Two\nshort\n192.168.4.1\nReady.\n",
-		"ready\nODR-Two\npassword123\n999.168.4.1\nReady.\n",
-		"ready\nODR-Two\npassword123\n127.0.0.1\nReady.\n",
-		"ready\nODR-Two\npassword123\n0.0.0.1\nReady.\n",
-		"ready\n\npassword123\n192.168.4.1\nReady.\n",
-		"ready\nODR-Two-123456789012345678901234567890\npassword123\n192.168.4.1\nReady.\n",
-		"ready\nODR-Two\npassword123\n192.168.4.1\nReady.\t\n",
-		"unknown\n\n\n\nReady.\n"
+		"ready\nODR-Two\npassword123\n192.168.4.1\nReady.\n",
+		"ready\nODR-Two\npassword123\n192.168.4.1\nReady.\nweird\n",
+		"ready\nODR-Two\nshort\n192.168.4.1\nReady.\nap\n",
+		"ready\nODR-Two\npassword123\n999.168.4.1\nReady.\nap\n",
+		"ready\nODR-Two\npassword123\n127.0.0.1\nReady.\nap\n",
+		"ready\nODR-Two\npassword123\n0.0.0.1\nReady.\nap\n",
+		"ready\n\npassword123\n192.168.4.1\nReady.\nap\n",
+		"ready\nODR-Two-123456789012345678901234567890\npassword123\n192.168.4.1\nReady.\nap\n",
+		"ready\nODR-Two\npassword123\n192.168.4.1\nReady.\t\nap\n",
+		"ready\nHomeNet\nleaked-pass\n192.168.1.42\nConnected.\nsta\n",
+		"unknown\n\n\n\nReady.\nap\n"
 	};
 	for (size_t i = 0; i < sizeof(wifi_bad) / sizeof(wifi_bad[0]); i++) {
 		put(root, "/run/odr/wifi-status", wifi_bad[i]);
 		odr_inventory(&s, root);
 		CHECK(!strcmp(s.wifi.state, "failed") && !s.wifi.ssid[0] && !s.wifi.password[0] && !s.wifi.address[0]);
 	}
-	put(root, "/run/odr/wifi-status", "unavailable\n\n\n\nNo WLAN interface.\n");
-	puts("PASS Recovery Wi-Fi: ready credentials, absent/transitional/failed state, malformed and stale data rejected");
+	put(root, "/run/odr/wifi-status", "unavailable\n\n\n\nNo WLAN interface.\noff\n");
+	puts("PASS Recovery Wi-Fi: hotspot/client modes, ready credentials, absent/transitional/failed state, malformed and stale data rejected");
+	/* TV Wi-Fi setup: scanned list, remote password entry and preserved typing. */
+	put(root, "/run/odr/wifi-status", "starting\n\n\n\nSelect your Wi-Fi network on the TV.\nsetup\n");
+	put(root, "/run/odr/wifi-scan",
+		"-70\tWPA2\t1\tHome Net\n"
+		"-45\tWPA2\t1\tHome Net\n"
+		"-60\tWPA3\t0\tWpa3Net\n"
+		"-55\tOpen\t0\tOpenNet\n"
+		"-30\tWPA2\t1\tshort\n"
+		"bad\tline\n");
+	odr_inventory(&s, root);
+	CHECK(!strcmp(s.wifi.mode, "setup") && !strcmp(s.wifi.state, "starting"));
+	CHECK(s.wifi_scan_count == 4);
+	CHECK(!strcmp(s.wifi_scan[0].ssid, "short") && s.wifi_scan[0].supported);
+	CHECK(!strcmp(s.wifi_scan[1].ssid, "Home Net") && s.wifi_scan[1].signal == -45 && s.wifi_scan[1].supported);
+	CHECK(!strcmp(s.wifi_scan[2].ssid, "OpenNet") && !s.wifi_scan[2].supported);
+	CHECK(!strcmp(s.wifi_scan[3].ssid, "Wpa3Net"));
+	CHECK(odr_osk_char(0, 0, 0) == '1' && odr_osk_char(1, 2, 0) == 'A' && odr_osk_char(2, 0, 0) == '!' && !odr_osk_char(3, 0, 0));
+	CHECK(!strcmp(odr_osk_action(0, ODR_OSK_CONNECT), "CONNECT") && !strcmp(odr_osk_action(1, ODR_OSK_PAGE), "ABC"));
+	odr_key(&s, ODR_DOWN);
+	CHECK(s.wifi_scan_selected == 1);
+	odr_key(&s, ODR_UP);
+	odr_key(&s, ODR_DOWN);
+	odr_key(&s, ODR_DOWN);
+	CHECK(s.wifi_scan_selected == 2);
+	odr_key(&s, ODR_OK);
+	CHECK(s.wifi_step == ODR_WIFI_LIST && strstr(s.wifi_hint, "not WPA"));
+	odr_key(&s, ODR_UP);
+	odr_key(&s, ODR_OK);
+	CHECK(s.wifi_step == ODR_WIFI_PASSWORD && !strcmp(s.wifi_selected_ssid, "Home Net"));
+	for (int digit = 1; digit <= 8; digit++) odr_key(&s, (enum odr_key)(ODR_DIGIT_0 + digit));
+	CHECK(s.wifi_password_length == 8 && !strcmp(s.wifi_password, "12345678"));
+	odr_key(&s, ODR_BACK);
+	CHECK(s.wifi_step == ODR_WIFI_LIST && !s.wifi_password_length);
+	odr_key(&s, ODR_OK);
+	CHECK(s.wifi_step == ODR_WIFI_PASSWORD);
+	for (int digit = 1; digit <= 8; digit++) odr_key(&s, (enum odr_key)(ODR_DIGIT_0 + digit));
+	for (int i = 0; i < 4; i++) odr_key(&s, ODR_DOWN);
+	for (int i = 0; i < 4; i++) odr_key(&s, ODR_RIGHT);
+	CHECK(s.wifi_osk_row == 4 && s.wifi_osk_col == ODR_OSK_CONNECT);
+	odr_key(&s, ODR_OK);
+	CHECK(s.wifi_connect_requested && s.wifi_step == ODR_WIFI_CONNECTING);
+	/* A refresh must not lose the partial password or the wizard step. */
+	odr_inventory(&s, root);
+	CHECK(s.wifi_scan_count == 4);
+	s.wifi_step = ODR_WIFI_PASSWORD;
+	snprintf(s.wifi_selected_ssid, sizeof(s.wifi_selected_ssid), "%s", "Home Net");
+	snprintf(s.wifi_password, sizeof(s.wifi_password), "%s", "password");
+	s.wifi_password_length = 8;
+	odr_key(&s, ODR_UP);
+	odr_refresh(&s, root);
+	CHECK(s.wifi_step == ODR_WIFI_PASSWORD && s.wifi_password_length == 8 && !strcmp(s.wifi_password, "password"));
+	uint32_t *wizard = malloc((size_t)ODR_WIDTH * ODR_HEIGHT * sizeof(*wizard));
+	CHECK(wizard);
+	s.wifi_step = ODR_WIFI_LIST; CHECK(!odr_render(&s, wizard));
+	s.wifi_step = ODR_WIFI_PASSWORD; CHECK(!odr_render(&s, wizard));
+	s.wifi_step = ODR_WIFI_CONNECTING; CHECK(!odr_render(&s, wizard));
+	free(wizard);
+	char scan[4096];
+	CHECK(snprintf(scan, sizeof(scan), "%s/run/odr/wifi-scan", root) < (int)sizeof(scan));
+	CHECK(!unlink(scan));
+	put(root, "/run/odr/wifi-status", "unavailable\n\n\n\nNo WLAN interface.\noff\n");
+	puts("PASS TV Wi-Fi setup: scan list, WPA2 selection, on-screen password, refresh keeps typing and hotspot escape");
 	put(root, "/proc/stb/info/model", "one\n");
 	put(root, "/proc/self/mountinfo", "30 20 179:10 / / rw - ext4 /dev/root rw\n");
 	put(root, "/sys/class/block/mmcblk0/device/type", "MMC\n");
@@ -184,10 +254,12 @@ int main(void)
 	odr_demo(&s);
 	s.web_port = 8874;
 	for (int page = 0; page < ODR_PAGES; page++) { s.page = page; CHECK(!odr_render(&s, buffer + 1)); CHECK(buffer[0] == 0x12345678 && buffer[count + 1] == 0x87654321); }
-	strcpy(s.wifi.state, "ready"); strcpy(s.wifi.address, "192.168.4.1");
+	strcpy(s.wifi.state, "ready"); strcpy(s.wifi.mode, "ap"); strcpy(s.wifi.address, "192.168.4.1");
 	memset(s.wifi.ssid, 'S', sizeof(s.wifi.ssid) - 1); s.wifi.ssid[sizeof(s.wifi.ssid) - 1] = 0;
 	memset(s.wifi.password, 'p', sizeof(s.wifi.password) - 1); s.wifi.password[sizeof(s.wifi.password) - 1] = 0;
 	for (int page = 0; page < ODR_PAGES; page++) { s.page = page; CHECK(!odr_render(&s, buffer + 1)); CHECK(buffer[0] == 0x12345678 && buffer[count + 1] == 0x87654321); }
+	strcpy(s.wifi.mode, "sta"); s.wifi.password[0] = 0;
+	CHECK(!odr_render(&s, buffer + 1));
 	strcpy(s.wifi.state, "failed"); CHECK(!odr_render(&s, buffer + 1));
 	strcpy(s.slots[0].label, "Umlaute: ÄÖÜ äöü ß | broken \xf0\x80");
 	s.page = ODR_HOME; CHECK(!odr_render(&s, buffer + 1));

@@ -57,7 +57,7 @@ while (cursor + 110 <= cpio.length) {
 }
 assert.ok(trailer);
 const entry = name => { assert.ok(entries.has(name), `Missing ${name}`); return entries.get(name); };
-for (const name of ['usr/sbin/odr-read-identity', 'init', 'etc/init.d/odr-boot', 'usr/sbin/odr-start-ui', 'usr/sbin/odr-timesync', 'etc/udhcpc.script', 'usr/share/odr-web/cgi-bin/overview.cgi', 'usr/share/odr-web/cgi-bin/diagnostics.cgi']) {
+for (const name of ['usr/sbin/odr-read-identity', 'init', 'etc/init.d/odr-boot', 'usr/sbin/odr-start-ui', 'usr/sbin/odr-timesync', 'etc/udhcpc.script', 'etc/udhcpc-wlan.script', 'usr/sbin/odr-telnetd', 'usr/sbin/odr-ftpd', 'usr/share/odr-web/cgi-bin/overview.cgi', 'usr/share/odr-web/cgi-bin/diagnostics.cgi']) {
 	assert.equal(entry(name).mode & 0o170000, 0o100000);
 	assert.ok(entry(name).mode & 0o111);
 	assert.ok(entry(name).data.toString().startsWith('#!/bin/sh\n'));
@@ -89,24 +89,29 @@ for (const [name, item] of entries) {
 	for (let i = 0; i < count; i++) assert.ok(![2, 3].includes(item.data.readUInt32LE(offset + i * size)), `Dynamic segment: ${name}`);
 	elfs.push(name);
 }
-assert.deepEqual(elfs.sort(), ['usr/sbin/hostapd', 'usr/sbin/hostapd_cli', 'usr/sbin/to-the-rescue', 'usr/sbin/odr-device-identity', 'usr/sbin/odr-network', 'bin/busybox', 'usr/bin/bsdtar', 'usr/bin/curl', 'usr/bin/mtools', 'usr/bin/recovery-ui-odr', 'usr/sbin/e2fsck', 'usr/sbin/fsck.fat', 'usr/sbin/lighttpd', 'usr/sbin/mkfs.ext4', 'usr/sbin/mkfs.fat', 'usr/sbin/odr-api', 'usr/sbin/odr-backup', 'usr/sbin/odr-firmware-boot', 'usr/sbin/odr-nrf52', 'usr/sbin/odr-gpt', 'usr/sbin/odr-image-archive', 'usr/sbin/odr-image-install', 'usr/sbin/odr-kernel-pack', 'usr/sbin/odr-boot-slot', 'usr/sbin/odr-sd-card', 'usr/sbin/odr-system-sd', 'usr/sbin/sfdisk', 'usr/sbin/tune2fs'].sort());
+assert.deepEqual(elfs.sort(), ['usr/sbin/hostapd', 'usr/sbin/hostapd_cli', 'usr/sbin/wpa_supplicant', 'usr/sbin/wpa_cli', 'usr/sbin/to-the-rescue', 'usr/sbin/odr-device-identity', 'usr/sbin/odr-network', 'bin/busybox', 'usr/bin/bsdtar', 'usr/bin/curl', 'usr/bin/mtools', 'usr/bin/recovery-ui-odr', 'usr/sbin/e2fsck', 'usr/sbin/fsck.fat', 'usr/sbin/lighttpd', 'usr/sbin/mkfs.ext4', 'usr/sbin/mkfs.fat', 'usr/sbin/odr-api', 'usr/sbin/odr-menu-edit', 'usr/sbin/odr-screenshot', 'usr/sbin/odr-library', 'usr/sbin/odr-restore', 'usr/sbin/odr-history', 'usr/sbin/odr-backup', 'usr/sbin/odr-firmware-boot', 'usr/sbin/odr-nrf52', 'usr/sbin/odr-gpt', 'usr/sbin/odr-image-archive', 'usr/sbin/odr-image-install', 'usr/sbin/odr-kernel-pack', 'usr/sbin/odr-boot-slot', 'usr/sbin/odr-sd-card', 'usr/sbin/odr-system-sd', 'usr/sbin/sfdisk', 'usr/sbin/tune2fs'].sort());
 for (const line of fs.readFileSync(path.join(path.dirname(file), 'vendor-manifest.sha256'), 'utf8').trim().split('\n')) {
 	const [sha, name] = line.split('  ');
 	if (name.startsWith('lib/') || name.startsWith('etc/')) assert.equal(digest(entry(name).data), sha);
 	if (/^dream(one|two)(\/|\.dtb$)/.test(name)) assert.equal(digest(entry('usr/share/odr/vendor/' + name).data), sha);
 }
-assert.equal(entry('etc/rescue-version').data.toString(), '1.1\n');
+assert.equal(entry('etc/rescue-version').data.toString(), '1.2\n');
 assert.match(entry('etc/init.d/odr-boot').data.toString(), /mount -t ext4 -o ro,noload/);
 assert.match(entry('etc/init.d/odr-boot').data.toString(), /umount \/mnt\/odr-data/);
 assert.match(entry('etc/init.d/odr-boot').data.toString(), /if \[ "\$boot_profile" = internal \]; then/);
 for(const script of ['usr/sbin/odr-boot-profile','usr/sbin/odr-cache-recovery'])assert.equal(entry(script).mode & 0o777,0o755);
 assert.match(entry('etc/lighttpd/lighttpd.conf').data.toString(), /mod_cgi/);
-assert.match(entry('etc/inittab').data.toString(), /telnetd -F -p 23 -l \/bin\/login/);
+assert.match(entry('etc/inittab').data.toString(), /::respawn:\/usr\/sbin\/odr-telnetd\n/);
+assert.match(entry('usr/sbin/odr-telnetd').data.toString(), /telnetd -F -p 23 -l \/bin\/login/);
+assert.match(entry('usr/sbin/odr-telnetd').data.toString(), /wifi-mode/);
 assert.match(entry('etc/inittab').data.toString(), /::respawn:\/usr\/sbin\/odr-wifi/);
 assert.equal(entry('usr/sbin/odr-wifi').mode & 0o777, 0o755);
 assert.ok(entry('usr/share/odr/wifi-lib.sh').data.length);
 assert.equal(resolveLink('usr/sbin/udhcpd'), 'bin/busybox');
-assert.match(entry('etc/inittab').data.toString(), /tcpsvd -E -c 8 0\.0\.0\.0 21 \/usr\/sbin\/ftpd -w/);
+assert.match(entry('etc/inittab').data.toString(), /::respawn:\/usr\/sbin\/odr-ftpd\n/);
+assert.match(entry('usr/sbin/odr-ftpd').data.toString(), /tcpsvd -E -c 8 0\.0\.0\.0 21 \/usr\/sbin\/ftpd -w/);
+assert.match(entry('etc/init.d/odr-boot').data.toString(), /wifi-saved/);
+assert.match(entry('etc/init.d/odr-boot').data.toString(), /wifi-mode/);
 assert.equal(entry('etc/passwd').data.toString(), 'root::0:0:root:/root:/bin/sh\n');
 for (const name of ['usr/sbin/telnetd', 'usr/sbin/ftpd', 'usr/bin/tcpsvd', 'bin/login', 'usr/bin/passwd']) assert.equal(resolveLink(name), 'bin/busybox');
 for (const name of entries.keys()) assert.ok(!/(^|\/)(tpmd|tpm-ca|autoflashd|flash-tarball|flash-nrf52)$/.test(name));
@@ -117,6 +122,9 @@ assert.equal(resolveLink('sbin/zcip'), 'bin/busybox');
 assert.match(entry('etc/odr-ota-base').data.toString(), /^https:\/\/raw.githubusercontent.com\/oe-alliance\/bootmenu\/master\n$/);
 assert.ok((entry('etc/ssl/certs/ca-certificates.crt').data.toString().match(/BEGIN CERTIFICATE/g) || []).length >= 100);
 assert.match(entry('etc/lighttpd/lighttpd.conf').data.toString(), /server.stream-request-body = 2/);
+assert.match(entry('etc/lighttpd/lighttpd.conf').data.toString(), /\.ttf.*font\/ttf/);
 for (const asset of ['styles.css','app.mjs']) assert.ok(entry('usr/share/odr-web/index.html').data.toString().includes(`${asset}?v=${digest(entry('usr/share/odr-web/'+asset).data).slice(0,16)}`));
-for (const asset of ['model.mjs','progress.mjs','demo.mjs']) assert.ok(entry('usr/share/odr-web/app.mjs').data.toString().includes(`${asset}?v=${digest(entry('usr/share/odr-web/'+asset).data).slice(0,16)}`));
-console.log(JSON.stringify({file, model, bootProfile, version:'1.1', bytes:bytes.length, sha256:digest(bytes), ramdiskBytes:parts.ramdisk.length, ramdiskSha256:digest(parts.ramdisk), entries:entries.size, staticUserspace:elfs, androidIdValid:true, deviceNodesValid:true, bootTested:false}, null, 2));
+for (const asset of ['model.mjs','progress.mjs','demo.mjs','qrcode.mjs']) assert.ok(entry('usr/share/odr-web/app.mjs').data.toString().includes(`${asset}?v=${digest(entry('usr/share/odr-web/'+asset).data).slice(0,16)}`));
+for (const asset of ['OpenSans-Light.ttf','OpenSans-Regular.ttf','OpenSans-SemiBold.ttf','OFL-OpenSans.txt']) assert.ok(entry('usr/share/odr-web/'+asset).data.length);
+for (const asset of ['OpenSans-Light.ttf','OpenSans-Regular.ttf','OpenSans-SemiBold.ttf']) assert.ok(entry('usr/share/odr-web/sw.js').data.toString().includes(`./${asset}`));
+console.log(JSON.stringify({file, model, bootProfile, version:'1.2', bytes:bytes.length, sha256:digest(bytes), ramdiskBytes:parts.ramdisk.length, ramdiskSha256:digest(parts.ramdisk), entries:entries.size, staticUserspace:elfs, androidIdValid:true, deviceNodesValid:true, bootTested:false}, null, 2));

@@ -35,7 +35,7 @@ default: $(INITSCRIPT) $(TARGETS)
 recovery-ui: recovery-ui.o lcd.o unxz.o rescue-info.o ui-message.o
 
 ODR_SOURCES := odr-ui.c odr-state.c odr-bootconfig.c odr-render.c odr-platform.c odr-remote.c rescue-info.c
-ODR_HEADERS := odr-state.h odr-render.h odr-platform.h odr-remote.h rescue-info.h $(wildcard fonts/bootmenu-*.h)
+ODR_HEADERS := odr-state.h odr-render.h odr-platform.h odr-remote.h rescue-info.h $(wildcard fonts/*.h)
 ODR_CFLAGS ?= -Os -g -std=c99 -Wall -Wextra -Werror -ffunction-sections -fdata-sections
 
 # The test UI has no libmnl/liblzma/font-runtime dependencies.

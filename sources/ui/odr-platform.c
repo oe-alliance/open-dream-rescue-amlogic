@@ -21,6 +21,42 @@
 static volatile sig_atomic_t interrupted;
 static void stop(int number) { (void)number; interrupted = 1; }
 
+/* Hand a TV setup choice to odr-wifi exactly like the web API does. */
+static bool wifi_request(const char *action, const char *ssid, const char *psk)
+{
+	static const char next[] = "/run/odr/wifi-request.next", final[] = "/run/odr/wifi-request";
+	int fd = open(next, O_WRONLY | O_CREAT | O_TRUNC | O_NOFOLLOW | O_CLOEXEC, 0600);
+	if (fd < 0) return false;
+	FILE *file = fdopen(fd, "w");
+	if (!file) { close(fd); unlink(next); return false; }
+	bool ok = fprintf(file, "%s\n%s\n%s\n", action, ssid, psk) > 0;
+	if (fclose(file) || !ok) { unlink(next); return false; }
+	return rename(next, final) == 0;
+}
+
+/* The web interface can send one button at a time. The TV stays the owner of
+ * its own focus and confirmation; a remote click is never a bulk action. */
+static int remote_request(void)
+{
+	char request[24];
+	int fd = open("/run/odr/remote-request", O_RDONLY | O_NOFOLLOW | O_CLOEXEC);
+	if (fd < 0) return -1;
+	ssize_t length = read(fd, request, sizeof(request) - 1);
+	close(fd);
+	unlink("/run/odr/remote-request");
+	if (length <= 0) return -1;
+	request[length] = 0;
+	request[strcspn(request, "\r\n")] = 0;
+	if (!strcmp(request, "up")) return ODR_UP;
+	if (!strcmp(request, "down")) return ODR_DOWN;
+	if (!strcmp(request, "left")) return ODR_LEFT;
+	if (!strcmp(request, "right")) return ODR_RIGHT;
+	if (!strcmp(request, "ok")) return ODR_OK;
+	if (!strcmp(request, "back")) return ODR_BACK;
+	if (!strcmp(request, "info")) return ODR_INFO;
+	return -1;
+}
+
 static bool enigma_running(void)
 {
 	DIR *dir = opendir("/proc");
@@ -265,6 +301,8 @@ int odr_display_loop(struct odr_state *s, const char *input_path)
 	clock_gettime(CLOCK_MONOTONIC, &refreshed);
 	result = 0;
 	while (!interrupted && !s->quit) {
+		int web_key = remote_request();
+		if (web_key >= 0) { odr_key(s, (enum odr_key)web_key); dirty = true; }
 		if (s->service_requested) {
 			pid_t child=fork();int status=0;
 			if(!child){execl("/usr/sbin/odr-gpt","odr-gpt","--unlock",s->service_digits,(char *)NULL);_exit(126);}
@@ -272,6 +310,22 @@ int odr_display_loop(struct odr_state *s, const char *input_path)
 			memset(s->service_digits,0,sizeof(s->service_digits));s->service_requested=false;s->modal=true;
 			snprintf(s->message,sizeof(s->message),"%s",ok?"Service mode unlocked. Open GPT recovery in your browser.":"Service mode unavailable or incorrect code.");
 			dirty=true;
+		}
+		if (s->wifi_scan_requested || s->wifi_connect_requested || s->wifi_hotspot_requested) {
+			const char *action = s->wifi_connect_requested ? "connect" : s->wifi_scan_requested ? "scan" : "ap";
+			const char *ssid = s->wifi_connect_requested ? s->wifi_selected_ssid : "";
+			const char *psk = s->wifi_connect_requested ? s->wifi_password : "";
+			bool ok = wifi_request(action, ssid, psk);
+			s->wifi_scan_requested = s->wifi_connect_requested = s->wifi_hotspot_requested = false;
+			if (!ok) {
+				s->wifi_step = ODR_WIFI_LIST;
+				snprintf(s->wifi_hint, sizeof(s->wifi_hint), "The Wi-Fi service is not reachable.");
+			}
+			if (!strcmp(action, "connect") || !ok) {
+				memset(s->wifi_password, 0, sizeof(s->wifi_password));
+				s->wifi_password_length = 0;
+			}
+			dirty = true;
 		}
 		if (s->rescue && s->network_requested && !s->busy) {
 			s->network_requested = false;
